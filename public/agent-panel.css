@@ -1,0 +1,31 @@
+.agent-config { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem 1rem; }
+.agent-config .agent-wide { grid-column:1/-1; }
+.agent-config label, .agent-lab label { min-width:0; margin:0; }
+.agent-config input:not([type=checkbox]), .agent-config select, .agent-config textarea,
+.agent-lab select, .agent-composer textarea { box-sizing:border-box; width:100%; margin: .3rem 0 0; }
+.agent-config .agent-check { display:flex; align-items:center; gap:.55rem; align-self:center; }
+.agent-check input { width:auto; margin:0; flex:none; }
+.agent-actions { display:flex; flex-wrap:wrap; gap:.55rem; }
+.agent-chat-header { display:flex; align-items:center; gap:.75rem; padding:.8rem; border-radius:12px; background:#11594f; color:white; }
+.agent-chat-header h2 { margin:0; font-size:1.1rem; }
+.agent-chat-header button { margin-left:auto; }
+.agent-avatar { display:grid; place-items:center; border-radius:50%; background:#d4efe2; color:#154f40; width:2.15rem; height:2.15rem; flex:none; font-weight:700; }
+.agent-lab > label { display:block; margin:.75rem 0; max-width:24rem; }
+.agent-chat { display:flex; flex-direction:column; gap:.65rem; min-height:14rem; max-height:27rem; padding:.9rem; overflow-y:auto; border-radius:12px; background:#ecefe7; }
+.agent-bubble { align-self:flex-start; max-width:min(87%,36rem); padding:.55rem .75rem; border-radius:12px; overflow-wrap:anywhere; }
+.agent-bubble p { margin:.22rem 0; white-space:pre-wrap; }
+.agent-bubble small { display:block; font-weight:600; }
+.agent-bubble.agent-customer { align-self:flex-end; background:#d2efdf; color:#18392d; }
+.agent-bubble.agent-local { background:#fff; color:#28352e; border-left:3px solid #64748b; }
+.agent-bubble.agent-gemini { background:#e7eeff; color:#243353; border-left:3px solid #5270bb; }
+.agent-composer { display:flex; gap:.65rem; align-items:end; margin-top:.7rem; }
+.agent-message-input { flex:1; }
+.agent-lab .agent-result { min-height:1.3em; margin-bottom:0; }
+.dark .agent-chat { background:#20302b; }
+@media(max-width:600px) {
+  .agent-config { grid-template-columns:minmax(0,1fr); }
+  .agent-chat-header { flex-wrap:wrap; }
+  .agent-chat-header button { margin-left:0; }
+  .agent-composer { align-items:stretch; flex-direction:column; }
+  .agent-composer button { align-self:flex-end; }
+}

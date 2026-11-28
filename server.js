@@ -4,7 +4,7 @@ import {validateContacts,validateThreads,validateCampaigns,validateLibrary,valid
 import express from 'express';
 import { excelLimit, parseExcel } from './lib/excel-import.js';
 import { providerStatus, validateAgent } from './lib/agent-config.js';
-import { hybridSimulate, validateHistory } from './lib/hybrid-agent.js';
+import { hybridSimulate, validateHistory, serviceModes, testGemini } from './lib/hybrid-agent.js';
 import { usageLedger } from './lib/agent-usage.js';
 import {timingSafeEqual,createHmac,randomBytes,createHash} from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -170,34 +170,39 @@ app.get('/api/storage/backup',async(req,res)=>{
  }catch{return res.sendStatus(503)}
 });
 app.post('/api/connect',(_,res)=>res.status(409).json({error:'Integração experimental desativada'}));
-app.post('/api/simulate',async(req,res)=>{
- const message=req.body?.message;
- if(typeof message!=='string'||!message.trim()||message.length>2000)return res.status(400).json({error:'Mensagem inválida'});
- const stage=req.body?.stage||'Atendimento inicial';
- if(!['Atendimento inicial','Consulta','Proposta','Fechamento','Fechado'].includes(stage))return res.status(400).json({error:'Etapa inválida'});
-
- const history = validateHistory(req.body?.history);
- if (!history) return res.status(400).json({ error: 'Histórico inválido' });
- let config = {}, configurationSource = 'defaults', ledger;
+async function loadAgentContext() {
  try {
   const { firestore } = await import('./lib/firestore.js');
   const db = firestore();
-  if (db) {
-   const [agent, rules, knowledge] = await db.getAll(db.doc('settings/agent'), db.doc('lab/rules'), db.doc('lab/knowledge'));
-   config = { ...validateAgent(agent.data()), rules: rules.data()?.items, knowledge: knowledge.data()?.items };
-   configurationSource = 'firestore';
-   ledger = usageLedger(db);
-  }
+  if (!db) return { config: {}, configurationSource: 'defaults' };
+  const [agent, rules, knowledge] = await db.getAll(db.doc('settings/agent'), db.doc('lab/rules'), db.doc('lab/knowledge'));
+  const profile = validateAgent(agent.data());
+  return {
+   config: { ...profile, profileIssue: profile ? undefined : agent.exists ? 'profile_invalid' : 'profile_missing',
+    rules: rules.data()?.items, knowledge: knowledge.data()?.items },
+   configurationSource: 'firestore', ledger: usageLedger(db),
+  };
  } catch {
-  configurationSource = 'unavailable';
+  return { config: {}, configurationSource: 'unavailable' };
  }
- const draft = req.body?.draft;
- if (configurationSource !== 'firestore' && draft) {
-  config = { ...validateAgent(draft.agent), rules: validateLibrary(draft.rules, 0),
+}
+app.post('/api/ai/test', async (req, res) => {
+ res.json(await testGemini(await loadAgentContext()));
+});
+app.post('/api/simulate', async (req, res) => {
+ const { message, stage = 'Atendimento inicial', draft } = req.body ?? {};
+ const mode = req.body?.localOnly === true ? 'local' : req.body?.mode ?? 'hybrid';
+ if (typeof message !== 'string' || !message.trim() || message.length > 2000) return res.status(400).json({ error: 'Mensagem inválida' });
+ if (!['Atendimento inicial', 'Consulta', 'Proposta', 'Fechamento', 'Fechado'].includes(stage)) return res.status(400).json({ error: 'Etapa inválida' });
+ if (!serviceModes.includes(mode)) return res.status(400).json({ error: 'Modo de atendimento inválido' });
+ const history = validateHistory(req.body?.history);
+ if (!history) return res.status(400).json({ error: 'Histórico inválido' });
+ const context = await loadAgentContext();
+ if (context.configurationSource !== 'firestore' && draft) {
+  context.config = { ...validateAgent(draft.agent), rules: validateLibrary(draft.rules, 0),
    knowledge: validateLibrary(draft.knowledge, 0), aiEnabled: false };
  }
- if (req.body?.localOnly === true) config.aiEnabled = false;
- res.json(await hybridSimulate({ message, stage, history, config, configurationSource, ledger }));
+ res.json(await hybridSimulate({ ...context, message, stage, history, mode }));
 });
 app.use(express.static(publicRoot,{setHeaders(res){res.set('Cache-Control','no-cache')}}));
 app.use((err,req,res,next)=>{
