@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {canAccess} from '../lib/access-control.js';
+const identity={uid:'u1',verified:true};
+const membership={uid:'u1',workspaceId:'w1',active:true,role:'agent'};
+test('agent can read own workspace',()=>assert.equal(canAccess(identity,membership,'w1','conversation:read'),true));
+test('agent cannot manage members',()=>assert.equal(canAccess(identity,membership,'w1','members:manage'),false));
+test('cross workspace denied',()=>assert.equal(canAccess(identity,membership,'w2','conversation:read'),false));
+test('unverified identity denied',()=>assert.equal(canAccess({...identity,verified:false},membership,'w1','conversation:read'),false));
+test('inactive membership denied',()=>assert.equal(canAccess(identity,{...membership,active:false},'w1','conversation:read'),false));
+test('unknown role denied',()=>assert.equal(canAccess(identity,{...membership,role:'constructor'},'w1','conversation:read'),false));
