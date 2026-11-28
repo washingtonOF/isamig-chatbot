@@ -3,7 +3,9 @@ import {inspectBackup} from './lib/backup-validation.js';
 import {validateContacts,validateThreads,validateCampaigns,validateLibrary,validateMailings,preservesOptOuts} from './lib/storage-validation.js';
 import express from 'express';
 import { excelLimit, parseExcel } from './lib/excel-import.js';
-import {simulate} from './lib/simulation.js';
+import { providerStatus, validateAgent } from './lib/agent-config.js';
+import { hybridSimulate, validateHistory } from './lib/hybrid-agent.js';
+import { usageLedger } from './lib/agent-usage.js';
 import {timingSafeEqual,createHmac,randomBytes,createHash} from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -80,8 +82,39 @@ app.post('/api/session',(req,res)=>{if(req.get('sec-fetch-site')==='cross-site')
 app.post('/api/logout',(req,res)=>{const s=session(req);if(s)revoked.set(s.id,s.expiry);for(const [id,expiry] of revoked)if(expiry<Date.now())revoked.delete(id);res.clearCookie('isamig_session',{path:'/',httpOnly:true,sameSite:'strict',secure:process.env.RENDER==='true'});res.json({ok:true})});
 app.get('/api/status',(req,res)=>res.json({state:'disconnected',mode:'simulation',provider:'meta-cloud-planned',sessionExpiresAt:session(req)?.expiry??null}));
 app.get('/api/storage/status',async(req,res)=>{try{const {checkFirestore}=await import('./lib/firestore.js');res.json(await checkFirestore())}catch(err){const code=String(err?.code||'');const message=String(err?.message||'');const reason=message.includes('project mismatch')?'PROJECT_MISMATCH':err instanceof SyntaxError?'INVALID_JSON':code==='5'||code==='NOT_FOUND'?'DATABASE_NOT_FOUND':code==='7'||code==='PERMISSION_DENIED'?'PERMISSION_DENIED':code==='16'||code==='UNAUTHENTICATED'||message.includes('invalid_grant')?'INVALID_CREDENTIAL': 'CONNECTION_ERROR';res.status(503).json({configured:Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),reachable:false,reason})}});
-app.get('/api/storage/agent',async(req,res)=>{try{const {firestore}=await import('./lib/firestore.js');const db=firestore();if(!db)return res.sendStatus(503);const snap=await db.collection('settings').doc('agent').get();res.json({agent:snap.exists?snap.data():null})}catch{res.sendStatus(503)}});
-app.put('/api/storage/agent',async(req,res)=>{if(req.get('sec-fetch-site')==='cross-site')return res.sendStatus(403);const {name,instructions,enabled}=req.body||{};if(typeof name!=='string'||!name.trim()||name.length>120||typeof instructions!=='string'||instructions.length>4000||typeof enabled!=='boolean')return res.sendStatus(400);try{const {firestore}=await import('./lib/firestore.js');const db=firestore();if(!db)return res.sendStatus(503);await db.collection('settings').doc('agent').set({name:name.trim(),instructions,enabled,updatedAt:new Date().toISOString()});res.json({ok:true})}catch{res.sendStatus(503)}});
+app.get('/api/storage/agent', async (req, res) => {
+ try {
+  const { firestore } = await import('./lib/firestore.js');
+  const db = firestore();
+  if (!db) return res.sendStatus(503);
+  const snapshot = await db.doc('settings/agent').get();
+  res.json({ agent: validateAgent(snapshot.data()) });
+ } catch { res.sendStatus(503); }
+});
+app.put('/api/storage/agent', async (req, res) => {
+ const agent = validateAgent(req.body);
+ if (!agent) return res.sendStatus(400);
+ const secrets = [token, process.env.GEMINI_API_KEY, process.env.FIREBASE_SERVICE_ACCOUNT_JSON].filter(Boolean);
+ if ([agent.name, agent.personality, agent.instructions].some(text => secrets.some(secret => text.includes(secret)))) return res.sendStatus(400);
+ try {
+  const { firestore } = await import('./lib/firestore.js');
+  const db = firestore();
+  if (!db) return res.sendStatus(503);
+  await db.doc('settings/agent').set({ ...agent, updatedAt: new Date().toISOString() });
+  res.json({ ok: true });
+ } catch { res.sendStatus(503); }
+});
+app.get('/api/ai/usage', async (req, res) => {
+ const status = providerStatus();
+ try {
+  const { firestore } = await import('./lib/firestore.js');
+  const db = firestore();
+  const usage = db ? await usageLedger(db).read() : null;
+  res.json({ ...status, usage, estimatedCostUsd: status.available ? 0 : null });
+ } catch {
+  res.status(503).json({ ...status, usage: null, estimatedCostUsd: null });
+ }
+});
 app.get('/api/storage/contacts', async (req, res) => {
  try {
   const { firestore } = await import('./lib/firestore.js');
@@ -131,7 +164,7 @@ app.get('/api/storage/backup',async(req,res)=>{
  try{
   const {firestore}=await import('./lib/firestore.js');const db=firestore();if(!db)return res.sendStatus(503);
   const paths=['settings/agent','lab/contacts','lab/conversations','lab/campaigns','lab/knowledge','lab/rules'];
-  const documents=await db.runTransaction(async tx=>{const snaps=await tx.getAll(...paths.map(p=>db.doc(p)));return Object.fromEntries(snaps.map((snap,i)=>[paths[i],snap.exists?snap.data():null]));},{readOnly:true});
+  const documents=await db.runTransaction(async tx=>{const snaps=await tx.getAll(...paths.map(p=>db.doc(p)));return Object.fromEntries(snaps.map((snap,i)=>[paths[i],snap.exists?(i===0?validateAgent(snap.data()):snap.data()):null]));},{readOnly:true});
   res.set('Content-Disposition','attachment; filename="isamig-backup.json"');
   res.json({format:'isamig-lab-backup',version:1,createdAt:new Date().toISOString(),documents});
  }catch{return res.sendStatus(503)}
@@ -143,17 +176,28 @@ app.post('/api/simulate',async(req,res)=>{
  const stage=req.body?.stage||'Atendimento inicial';
  if(!['Atendimento inicial','Consulta','Proposta','Fechamento','Fechado'].includes(stage))return res.status(400).json({error:'Etapa inválida'});
 
- let config={},configurationSource='defaults';
- try{
-  const {firestore}=await import('./lib/firestore.js');
-  const db=firestore();
-  if(db){
-   const [agent,rules,knowledge]=await db.getAll(db.collection('settings').doc('agent'),db.collection('lab').doc('rules'),db.collection('lab').doc('knowledge'));
-   config={enabled:agent.data()?.enabled,rules:rules.data()?.items,knowledge:knowledge.data()?.items};
-   configurationSource='firestore';
-  }else if(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)return res.status(503).json({error:'Configuração indisponível'});
- }catch{return res.status(503).json({error:'Configuração indisponível'});}
- res.json(simulate(message,stage,config,configurationSource));
+ const history = validateHistory(req.body?.history);
+ if (!history) return res.status(400).json({ error: 'Histórico inválido' });
+ let config = {}, configurationSource = 'defaults', ledger;
+ try {
+  const { firestore } = await import('./lib/firestore.js');
+  const db = firestore();
+  if (db) {
+   const [agent, rules, knowledge] = await db.getAll(db.doc('settings/agent'), db.doc('lab/rules'), db.doc('lab/knowledge'));
+   config = { ...validateAgent(agent.data()), rules: rules.data()?.items, knowledge: knowledge.data()?.items };
+   configurationSource = 'firestore';
+   ledger = usageLedger(db);
+  }
+ } catch {
+  configurationSource = 'unavailable';
+ }
+ const draft = req.body?.draft;
+ if (configurationSource !== 'firestore' && draft) {
+  config = { ...validateAgent(draft.agent), rules: validateLibrary(draft.rules, 0),
+   knowledge: validateLibrary(draft.knowledge, 0), aiEnabled: false };
+ }
+ if (req.body?.localOnly === true) config.aiEnabled = false;
+ res.json(await hybridSimulate({ message, stage, history, config, configurationSource, ledger }));
 });
 app.use(express.static(publicRoot,{setHeaders(res){res.set('Cache-Control','no-cache')}}));
 app.use((err,req,res,next)=>{
