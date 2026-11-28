@@ -11,3 +11,11 @@ test('preview is read only and captures version',async()=>{const db=fakeDb();con
 test('restore preserves previous data and increments current revision',async()=>{const db=fakeDb();const p=await previewRestore(db,backup());const result=await restoreTransaction(db,backup(),p.expectedVersions);assert.equal(db.writes.length,3);assert.deepEqual(db.writes[0].v,db.current);assert.equal(db.writes[1].v.revision,8);assert.deepEqual(db.writes[1].v.contacts,[]);assert.deepEqual(result.restored,['lab/contacts'])});
 test('version conflict produces no writes',async()=>{const db=fakeDb();await assert.rejects(restoreTransaction(db,backup(),{'lab/contacts':'123:455'}),/RESTORE_CONFLICT/);assert.equal(db.writes.length,0)});
 test('missing version is rejected',async()=>{const db=fakeDb();await assert.rejects(restoreTransaction(db,backup(),{}),/INVALID_BACKUP/);assert.equal(db.writes.length,0)});
+
+test('recorded opt-out blocks restore without committing writes',async()=>{
+ const db=fakeDb();
+ db.current.contacts[0].optOut=true;
+ const p=await previewRestore(db,backup());
+ await assert.rejects(restoreTransaction(db,backup(),p.expectedVersions),/RESTORE_OPTOUT_REVIEW_REQUIRED/);
+ assert.equal(db.writes.length,0);
+});
