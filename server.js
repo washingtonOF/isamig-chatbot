@@ -49,13 +49,23 @@ app.put('/api/storage/campaigns',async(req,res)=>{if(req.get('sec-fetch-site')==
 app.get('/api/storage/library/:kind',async(req,res)=>{const kind=req.params.kind;if(!['knowledge','rules'].includes(kind))return res.sendStatus(404);try{const {firestore}=await import('./lib/firestore.js');const db=firestore();if(!db)return res.sendStatus(503);const snap=await db.collection('lab').doc(kind).get();res.json(snap.exists?{items:snap.data().items,revision:snap.data().revision}:{items:null,revision:0})}catch{res.sendStatus(503)}});
 app.put('/api/storage/library/:kind',async(req,res)=>{if(req.get('sec-fetch-site')==='cross-site')return res.sendStatus(403);const kind=req.params.kind;if(!['knowledge','rules'].includes(kind))return res.sendStatus(404);const {items,revision}=req.body||{};if(!Array.isArray(items)||items.length>100||!Number.isSafeInteger(revision)||revision<0)return res.sendStatus(400);const ids=new Set(),clean=[];for(const i of items){if(!i||typeof i.id!=='string'||!i.id||i.id.length>120||ids.has(i.id)||typeof i.a!=='string'||!i.a.trim()||i.a.length>120||typeof i.b!=='string'||!i.b.trim()||i.b.length>2000)return res.sendStatus(400);ids.add(i.id);clean.push({id:i.id,a:i.a.trim(),b:i.b.trim()})}try{const {firestore}=await import('./lib/firestore.js');const db=firestore();if(!db)return res.sendStatus(503);const ref=db.collection('lab').doc(kind);const next=await db.runTransaction(async tx=>{const snap=await tx.get(ref);const current=snap.exists?snap.data().revision:0;if(current!==revision)return null;tx.set(ref,{items:clean,revision:current+1,updatedAt:new Date().toISOString()});return current+1});if(next===null)return res.sendStatus(409);res.json({revision:next})}catch{res.sendStatus(503)}});
 app.post('/api/connect',(_,res)=>res.status(409).json({error:'Integração experimental desativada'}));
-app.post('/api/simulate',(req,res)=>{
+app.post('/api/simulate',async(req,res)=>{
  const message=req.body?.message;
  if(typeof message!=='string'||!message.trim()||message.length>2000)return res.status(400).json({error:'Mensagem inválida'});
  const stage=req.body?.stage||'Atendimento inicial';
  if(!['Atendimento inicial','Consulta','Proposta','Fechamento','Fechado'].includes(stage))return res.status(400).json({error:'Etapa inválida'});
  const flow=classify(message,stage);
- const response=respond(message);
+ let config={},configurationSource='defaults';
+ try{
+  const {firestore}=await import('./lib/firestore.js');
+  const db=firestore();
+  if(db){
+   const [agent,rules,knowledge]=await db.getAll(db.collection('settings').doc('agent'),db.collection('lab').doc('rules'),db.collection('lab').doc('knowledge'));
+   config={enabled:agent.data()?.enabled,rules:rules.data()?.items,knowledge:knowledge.data()?.items};
+   configurationSource='firestore';
+  }else if(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)return res.status(503).json({error:'Configuração indisponível'});
+ }catch{return res.status(503).json({error:'Configuração indisponível'});}
+ const response={...respond(message,config),configurationSource};
  res.json({...response,...flow,handoff:flow.handoff||response.handoff,reply:flow.optOut?'Solicitação de descadastro registrada na simulação.':flow.handoff?'Atendimento encaminhado para revisão humana.':response.reply});
 });
 app.use(express.static('public',{setHeaders(res){res.set('Cache-Control','no-cache')}}));
