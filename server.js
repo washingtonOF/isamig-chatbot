@@ -1,4 +1,5 @@
 import express from 'express';
+import {classify} from './lib/commercial-flow.js';
 import {respond} from './lib/response-engine.js';
 import {timingSafeEqual} from 'node:crypto';
 const app=express();
@@ -26,7 +27,11 @@ app.post('/api/connect',(_,res)=>res.status(409).json({error:'Integração exper
 app.post('/api/simulate',(req,res)=>{
  const message=req.body?.message;
  if(typeof message!=='string'||!message.trim()||message.length>2000)return res.status(400).json({error:'Mensagem inválida'});
- res.json(respond(message));
+ const stage=req.body?.stage||'Atendimento inicial';
+ if(!['Atendimento inicial','Consulta','Proposta','Fechamento','Fechado'].includes(stage))return res.status(400).json({error:'Etapa inválida'});
+ const flow=classify(message,stage);
+ const response=respond(message);
+ res.json({...response,...flow,handoff:flow.handoff||response.handoff,reply:flow.optOut?'Solicitação de descadastro registrada na simulação.':flow.handoff?'Atendimento encaminhado para revisão humana.':response.reply});
 });
 app.use(express.static('public',{setHeaders(res){res.set('Cache-Control','no-cache')}}));
 app.use((err,req,res,next)=>{
