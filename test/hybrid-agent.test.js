@@ -170,7 +170,7 @@ test('conversa informal em vários turnos guarda objetivo, prazo e apresentaçã
   let history = [], conversationState;
   const cfg = { ...base.config, name: 'Lia', personality: 'Acolhedora', tone: 'formal', instructions: 'Use frases curtas.' };
   const turns = [
-    ['oii', 'Que bom falar com você! O que você procura?', 'objective'],
+    ['oii', 'Que bom falar com você! Como posso ajudar?', 'none'],
     ['queria juntar minhas dívidas', 'Entendi. Para quando você precisa de orientação?', 'timing',
       { objectiveEvidence: 'juntar minhas dívidas' }],
     ['lá pro fim do ano', 'Entendi. Podemos organizar a conversa com a equipe.', 'none',
@@ -201,7 +201,7 @@ test('conversa informal em vários turnos guarda objetivo, prazo e apresentaçã
     }) });
   assert.equal(revisit.replyOrigin, 'local');
   assert.equal(revisit.aiClassification, true);
-  assert.equal(revisit.aiDiagnostic.code, 'generated_rejected');
+  assert.equal(revisit.aiDiagnostic.code, 'reply_question');
   assert.doesNotMatch(revisit.reply, /assistente virtual|para quando/i);
   assert.equal(revisit.qualification.status, 'qualificado para revisão');
 });
@@ -245,5 +245,65 @@ test('seleção de texto gerado permanece separada do encaminhamento do Gemini',
   assert.equal(result.handoff, true);
   assert.equal(result.aiClassification, true);
   assert.equal(result.replyOrigin, 'local');
-  assert.match(result.reply, /revisão humana/);
+  assert.match(result.reply, /encaminhar.*à equipe/);
+});
+
+test('Oi, boa tarde mantém Atendimento inicial mesmo se o Gemini declarar dúvida ou sugerir encaminhamento', async () => {
+  for (const [intent, code] of [['consulta', 'generated'], ['atendimento humano', 'reply_handoff']]) {
+    const result = await hybridSimulate({ ...base, ledger: ledgerFor(), mode: 'gemini',
+      config: { ...base.config, name: 'Lia...' }, message: 'Oi, boa tarde',
+      fetcher: async (_, options) => {
+        const { contents } = JSON.parse(options.body);
+        const context = JSON.parse(contents[0].parts[0].text);
+        assert.equal(context.social, 'saudacao');
+        assert.deepEqual(context.knowledge, []);
+        return decision(intent, 'acolher', { reply: 'Boa tarde! O que você precisa?', asks: 'objective', question: true });
+      } });
+    assert.equal(result.intent, 'saudacao');
+    assert.equal(result.stage, stage);
+    assert.equal(result.handoff, false);
+    assert.equal(result.conversationState.askedObjective, false);
+    assert.equal(result.conversationState.objectiveKnown, false);
+    assert.equal(result.aiDiagnostic.code, code);
+    assert.match(result.reply, /^Boa tarde! Sou Lia, assistente virtual da IsaMig\. /);
+  }
+});
+
+test('conversa social não retoma qualificação nem regride uma conversa existente', async () => {
+  const result = await hybridSimulate({ ...base, stage: 'Proposta', mode: 'local', message: 'obg, valeu!',
+    conversationState: { objectiveKnown: true, introduced: true, askedTiming: true } });
+  assert.equal(result.intent, 'conversa social');
+  assert.equal(result.stage, 'Proposta');
+  assert.equal(result.handoff, false);
+  assert.equal(result.reply, 'De nada! Fico à disposição.');
+});
+
+test('distingue esclarecimento, interesse, dúvida, proposta explícita e atendimento humano', async () => {
+  const run = message => hybridSimulate({ ...base, message, mode: 'local' });
+  for (const [message, intent, expectedStage, handoff] of [
+    ['Preciso de ajuda', 'esclarecimento', stage, false],
+    ['Oi, queria um empréstimo', 'interesse comercial', 'Consulta', false],
+    ['O que é atendimento humano?', 'consulta', 'Consulta', false],
+    ['Quero saber da minha proposta', 'consulta', 'Consulta', false],
+    ['Gostaria de um orçamento', 'proposta', 'Proposta', false],
+    ['Quero falar com uma pessoa', 'atendimento humano', stage, true],
+  ]) {
+    const result = await run(message);
+    assert.deepEqual([result.intent, result.stage, result.handoff], [intent, expectedStage, handoff], message);
+  }
+});
+
+test('fallbacks distinguem referência ausente, repetição e pergunta prematura', async () => {
+  const cases = [
+    ['Qual o horário?', 'A equipe trabalha em horário comercial.', 'reply_reference', {}],
+    ['Oi', 'Como posso ajudar?', 'reply_repeated', { history: [{ role: 'agente', text: 'Como posso ajudar?' }] }],
+    ['Oi', 'Você precisa de orientação? Posso ajudar?', 'reply_question', {}],
+    ['Preciso de ajuda', 'Qual é o objetivo da sua consulta?', 'reply_question', {}],
+  ];
+  for (const [message, reply, expected, overrides] of cases) {
+    const result = await hybridSimulate({ ...base, ...overrides, mode: 'gemini', message, ledger: ledgerFor(),
+      fetcher: async () => decision('consulta', 'acolher', { reply, asks: 'none' }) });
+    assert.equal(result.aiDiagnostic.code, expected);
+    assert.equal(result.handoff, false);
+  }
 });
