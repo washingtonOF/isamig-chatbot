@@ -1,6 +1,5 @@
 import express from 'express';
 import {timingSafeEqual} from 'node:crypto';
-import {start,status} from './whatsapp.js';
 const app=express();
 const token=process.env.ADMIN_TOKEN;
 if(!token||token.length<32)throw new Error('ADMIN_TOKEN must contain at least 32 characters');
@@ -13,7 +12,16 @@ app.use('/api',(req,res,next)=>{
  if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return res.sendStatus(401);
  next();
 });
-app.get('/api/status',(_,res)=>res.json(status()));
-app.post('/api/connect',async(_,res)=>{try{await start();res.json(status());}catch{res.status(500).json({error:'Falha na conexão experimental'});}});
+app.use('/api',express.json({limit:'8kb'}));
+app.get('/api/status',(_,res)=>res.json({state:'disconnected',mode:'simulation',provider:'meta-cloud-planned'}));
+app.post('/api/connect',(_,res)=>res.status(409).json({error:'Integração experimental desativada'}));
+app.post('/api/simulate',(req,res)=>{
+ const message=req.body?.message;
+ if(typeof message!=='string'||!message.trim()||message.length>2000)return res.status(400).json({error:'Mensagem inválida'});
+ const t=message.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const handoff=/\b(atendente|humano|parar|cancelar)\b/.test(t);
+ const reply=handoff?'Atendimento automático encerrado nesta simulação. Solicitação de atendimento humano.':'Olá! Sou o assistente virtual IsaMig. Como posso ajudar?';
+ res.json({reply,handoff,simulation:true});
+});
 app.use(express.static('public'));
 app.listen(Number(process.env.PORT||3000),process.env.HOST||'127.0.0.1');
