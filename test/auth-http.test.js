@@ -15,6 +15,12 @@ test('HTTP authentication, session and rate limit',async t=>{
  const headers={authorization:'Bearer '+token,'content-type':'application/json'};
  assert.equal((await fetch(base+'/api/status')).status,401);
  assert.equal((await fetch(base+'/api/storage/backup')).status,401);
+ const importUrl=base+'/api/import/excel';
+ const excel={method:'POST',headers:{'Content-Type':'application/octet-stream'},body:'XLSX inválido'};
+ assert.equal((await fetch(importUrl,excel)).status,401);
+ assert.equal((await fetch(importUrl,{...excel,headers:{...excel.headers,authorization:'Bearer '+token}})).status,400);
+ assert.equal((await fetch(importUrl,{...excel,headers:{...excel.headers,authorization:'Bearer '+token,'sec-fetch-site':'same-site'}})).status,403);
+ assert.equal((await fetch(importUrl,{...excel,body:Buffer.alloc(500001),headers:{...excel.headers,authorization:'Bearer '+token}})).status,413);
  assert.equal((await fetch(base+'/api/storage/backup/inspect',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
  assert.equal((await fetch(base+'/api/storage/backup/preview',{method:'POST',headers,body:'{}'})).status,400);
  assert.equal((await fetch(base+'/api/storage/backup/inspect',{method:'POST',headers,body:'{}'})).status,400);

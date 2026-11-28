@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "express": "^5.1.0",
-    "firebase-admin": "^13.0.0"
+    "firebase-admin": "^14.5.1",
+    "read-excel-file": "^9.3.20",
+    "yauzl": "^3.4.0"
   }
 }

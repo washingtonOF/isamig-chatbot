@@ -8,3 +8,12 @@ test('rejects duplicate contact identifiers',()=>{const b=backup();b.documents['
 test('rejects invalid conversation stage',()=>{const b=backup();b.documents['lab/conversations']={revision:1,threads:[{id:1,name:'Teste',mode:'Humano',stage:'Inválida',messages:[]}]};assert.equal(inspectBackup(b),null)});
 test('rejects invalid revision and malformed agent',()=>{const b=backup();b.documents['lab/contacts'].revision=-1;assert.equal(inspectBackup(b),null);b.documents['lab/contacts'].revision=1;b.documents['settings/agent'].enabled='true';assert.equal(inspectBackup(b),null)});
 test('rejects mismatched campaign recipients',()=>{const b=backup();b.documents['lab/campaigns']={revision:1,campaigns:[{name:'Teste',message:'Olá',date:b.createdAt,count:2,recipients:[]}]};assert.equal(inspectBackup(b),null)});
+
+test('mantém compatibilidade com carteiras legadas e valida vínculos no backup',()=>{
+ const data=backup(), book=data.documents['lab/contacts'];
+ assert.equal(inspectBackup(data).documents['lab/contacts'].mailingCount,undefined);
+ book.mailings=[{id:'m',name:'Retornos',contactIds:['a']}];
+ assert.equal(inspectBackup(data).documents['lab/contacts'].mailingCount,1);
+ book.mailings[0].contactIds=['ausente'];
+ assert.equal(inspectBackup(data),null);
+});

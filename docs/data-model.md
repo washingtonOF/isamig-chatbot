@@ -21,3 +21,9 @@ Uso exclusivo do proprietário. Não haverá cadastro de usuários, empresas ou 
 
 ## Estado
 Modelo proposto; Firebase não provisionado. Módulo antigo de autorização multiempresa não é utilizado. WhatsApp será integrado após a estrutura.
+
+## Carteira e campanhas do laboratório
+
+O documento `lab/contacts` armazena a carteira de contatos, um vetor opcional `mailings` nos registros legados e uma revisão numérica. Cada mailing contém `id`, `name` e `contactIds`, que referenciam os contatos da mesma carteira. A API grava a carteira e as listas na mesma transação e mantém registros de descadastro. O backup de versão 1 aceita carteiras anteriores e inclui os mailings quando presentes.
+
+A gravação de `lab/campaigns` usa revisão numérica. Campanhas segmentadas armazenam os nomes do mailing e da etiqueta usados na simulação junto com os destinatários, para conservar o contexto histórico após alterações nas listas. O vínculo automático no painel compara o estado local à revisão anterior de cada documento e solicita resolução quando as duas versões divergem.
