@@ -5,6 +5,7 @@ const app=express();
 const token=process.env.ADMIN_TOKEN;
 if(!token||token.length<32)throw new Error('ADMIN_TOKEN must contain at least 32 characters');
 app.disable('x-powered-by');
+app.get('/health',(_,res)=>res.json({ok:true}));
 app.use('/api',(req,res,next)=>{
  res.set('Cache-Control','no-store');
  const supplied=Buffer.from(req.get('authorization')||'');
