@@ -23,3 +23,13 @@ A configuração mantém os canais em modo de simulação. Backups JSON podem se
 ## Validação
 
 Rode `npm test` e `npm audit --omit=dev --audit-level=moderate`. Os testes automatizados usam dados fictícios e executam sem credenciais de produção.
+
+## Agente de inteligência artificial
+
+A aba **Agente de IA** reúne perfil, provedor, consumo e simulador de múltiplos turnos. As automações e respostas diretas da base do Firebase têm prioridade. O simulador também aplica regras locais para descadastro, revisão humana e confirmação de interesse. A opção **Usar apenas automações locais** permite testar sem consultar o provedor. Durante indisponibilidade do Firebase, o painel usa os rascunhos locais correspondentes e os padrões do laboratório.
+
+O Gemini é opcional e começa desativado. Para habilitá-lo, use uma chave de um projeto dedicado do Google AI Studio com **faturamento desativado** e um modelo disponível na sua cota gratuita. Configure `GEMINI_API_KEY` e `AI_FREE_TIER_CONFIRMED=true` exclusivamente no servidor. Esse sinal registra a confirmação do operador. A aplicação não consulta o faturamento do Google. Em seguida, habilite a IA na aba de configuração. A estimativa de US$ 0,00 pressupõe esse plano gratuito. O projeto não provisiona serviços nem altera o faturamento.
+
+O modelo recebe somente o contexto limitado da simulação fictícia, filtrado para excluir padrões de dados sensíveis e instruções manipulativas. Ele devolve uma intenção e uma estratégia estruturadas. O servidor escolhe a redação e controla o funil, a qualificação e o encaminhamento, sem ferramentas para executar ações externas. A qualificação registra objetivo e prazo, sem solicitar CPF ou dados bancários e sem aprovação de crédito.
+
+Os limites diário e mensal usam UTC. O Firestore reserva uma estimativa conservadora antes de cada chamada e registra entrada e saída quando há medição do provedor. Falhas sem medição mantêm a reserva no período para evitar gasto repetido. Quando o orçamento se esgota, o provedor falha ou o modo local é selecionado, as regras locais continuam operando.

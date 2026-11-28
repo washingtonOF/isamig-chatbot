@@ -27,3 +27,9 @@ Modelo proposto; Firebase não provisionado. Módulo antigo de autorização mul
 O documento `lab/contacts` armazena a carteira de contatos, um vetor opcional `mailings` nos registros legados e uma revisão numérica. Cada mailing contém `id`, `name` e `contactIds`, que referenciam os contatos da mesma carteira. A API grava a carteira e as listas na mesma transação e mantém registros de descadastro. O backup de versão 1 aceita carteiras anteriores e inclui os mailings quando presentes.
 
 A gravação de `lab/campaigns` usa revisão numérica. Campanhas segmentadas armazenam os nomes do mailing e da etiqueta usados na simulação junto com os destinatários, para conservar o contexto histórico após alterações nas listas. O vínculo automático no painel compara o estado local à revisão anterior de cada documento e solicita resolução quando as duas versões divergem.
+
+## Agente híbrido
+
+`settings/agent` mantém nome, personalidade, tom, instruções, ativação, modelo e limites de tokens. As credenciais do provedor permanecem no ambiente do servidor. Backups anteriores continuam compatíveis com os padrões dos novos campos.
+
+`aiUsage/{AAAA-MM}` guarda totais mensais e diários em UTC. Cada total contém tokens de entrada, de saída, reservas pendentes ou sem medição e número de solicitações. As reservas e conciliações são transacionais. As métricas ficam fora do backup do laboratório e o documento não contém mensagens nem credenciais.
