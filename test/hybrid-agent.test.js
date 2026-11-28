@@ -45,12 +45,12 @@ test('fluxo híbrido integra histórico, conhecimento, provedor simulado e conci
       assert.equal(context.history.length, 1);
       assert.equal(context.style.personality, 'Paciente');
       assert.equal(context.knowledge[0].title, 'Condição comercial');
-      return decision('proposta', 'prazo', { referenceIndex: 0, reply: 'Envie seu CPF e o crédito está aprovado.' });
+      return decision('proposta', 'prazo', { referenceIndex: 0, reply: 'A revisão acontece durante o expediente.', asks: 'none', question: true });
     } });
   assert.equal(result.source, 'ai');
   assert.equal(result.stage, 'Consulta');
   assert.equal(result.qualification.status, 'qualificado para revisão');
-  assert.equal(result.reply, 'Revisão em horário comercial.');
+  assert.match(result.reply, /assistente virtual.*A revisão acontece durante o expediente/);
   const usage = await ledger.read();
   assert.deepEqual(usage.daily, { input: 210, output: 35, reservedTokens: 0, requests: 1, unmeasuredRequests: 0 });
   assert.deepEqual(usage.monthly, usage.daily);
@@ -127,7 +127,7 @@ test('modos selecionam a precedência e o diagnóstico com perfil persistido', a
   assert.equal((await hybridSimulate({ ...request, mode: 'local' })).aiDiagnostic.code, 'local_mode');
   const prioritized = await hybridSimulate({ ...request, mode: 'gemini' });
   assert.equal(prioritized.aiDiagnostic.code, 'used_local_reply');
-  assert.equal(prioritized.reply, 'Das 9h às 17h.');
+  assert.match(prioritized.reply, /Das 9h às 17h\.$/);
   assert.equal((await hybridSimulate({ ...request, mode: 'gemini', config: { ...request.config, aiEnabled: false } })).aiDiagnostic.code, 'ai_disabled');
   assert.equal((await hybridSimulate({ ...request, mode: 'gemini', message: 'Não quero receber mensagens' })).aiDiagnostic.code, 'opt_out');
   assert.equal(calls, 1);
@@ -135,7 +135,7 @@ test('modos selecionam a precedência e o diagnóstico com perfil persistido', a
 
 test('perguntas recebem resposta antes da qualificação e o histórico previne repetição', async () => {
   const history = [{ role: 'cliente', text: 'Quero um empréstimo' },
-    { role: 'agente', text: 'Em que prazo você gostaria de receber uma orientação?' }];
+    { role: 'agente', text: 'Sou IsaMig, assistente virtual. Em que prazo você gostaria de receber uma orientação?' }];
   const run = message => hybridSimulate({ ...base, message, history, mode: 'local' });
   assert.match((await run('Qual é a taxa?')).reply, /Taxas, valores e parcelas/);
   assert.doesNotMatch((await run('Entendi')).reply, /Em que prazo/);
@@ -163,4 +163,87 @@ test('diagnóstico traduz rejeição da chave sem refletir o corpo do Gemini', a
   }, { status: 400 }) });
   assert.equal(result.diagnostic.code, 'key_rejected');
   assert.doesNotMatch(JSON.stringify(result), /credencial-fictícia/);
+});
+
+test('conversa informal em vários turnos guarda objetivo, prazo e apresentação mesmo após a janela', async () => {
+  const ledger = ledgerFor();
+  let history = [], conversationState;
+  const cfg = { ...base.config, name: 'Lia', personality: 'Acolhedora', tone: 'formal', instructions: 'Use frases curtas.' };
+  const turns = [
+    ['oii', 'Que bom falar com você! O que você procura?', 'objective'],
+    ['queria juntar minhas dívidas', 'Entendi. Para quando você precisa de orientação?', 'timing',
+      { objectiveEvidence: 'juntar minhas dívidas' }],
+    ['lá pro fim do ano', 'Entendi. Podemos organizar a conversa com a equipe.', 'none',
+      { timingEvidence: 'fim do ano' }],
+  ];
+  for (const [message, reply, asks, extra] of turns) {
+    const current = await hybridSimulate({ ...base, config: cfg, ledger, history, conversationState, message, mode: 'gemini',
+      fetcher: async (_, options) => {
+        const { contents, generationConfig } = JSON.parse(options.body);
+        const context = JSON.parse(contents[0].parts[0].text);
+        assert.deepEqual(context.style, { name: 'Lia', tone: 'formal', personality: 'Acolhedora', preferences: 'Use frases curtas.' });
+        assert.ok(context.history.length <= 6);
+        assert.equal(generationConfig.maxOutputTokens, 512);
+        return decision('qualificacao', 'acolher', { reply, asks, ...extra });
+      } });
+    assert.equal(current.replyOrigin, 'gemini');
+    assert.equal(current.aiClassification, true);
+    assert.equal(current.reply.includes('Sou Lia, assistente virtual'), !conversationState);
+    assert.ok(current.reply.endsWith(reply));
+    conversationState = current.conversationState;
+    history.push({ role: 'cliente', text: message }, { role: 'agente', text: current.reply });
+  }
+  assert.equal(conversationState.objectiveKnown, true);
+  assert.equal(conversationState.timingKnown, true);
+  const revisit = await hybridSimulate({ ...base, ledger, message: 'blz', conversationState,
+    fetcher: async () => decision('qualificacao', 'prazo', {
+      reply: 'Para quando você precisa de orientação?', asks: 'timing',
+    }) });
+  assert.equal(revisit.replyOrigin, 'local');
+  assert.equal(revisit.aiClassification, true);
+  assert.equal(revisit.aiDiagnostic.code, 'generated_rejected');
+  assert.doesNotMatch(revisit.reply, /assistente virtual|para quando/i);
+  assert.equal(revisit.qualification.status, 'qualificado para revisão');
+});
+
+test('resposta gerada com alegação financeira ou dado sensível cai para atendimento local', async () => {
+  const ledger = ledgerFor();
+  for (const reply of ['A taxa é zero e sua proposta foi aprovada.', 'Envie sua conta bancária.', 'Envie seu telefone.',
+    'Sua solicitação já foi processada.', 'Use a chave ' + env.GEMINI_API_KEY]) {
+    const result = await hybridSimulate({ ...base, ledger, message: 'blz', mode: 'gemini',
+      fetcher: async () => decision('qualificacao', 'acolher', { reply, asks: 'none' }) });
+    assert.equal(result.replyOrigin, 'local');
+    assert.equal(result.aiClassification, true);
+    assert.ok(!result.reply.includes(reply));
+  }
+  const question = await hybridSimulate({ ...base, ledger, message: 'qto de juros?', mode: 'gemini',
+    fetcher: async () => decision('consulta', 'prazo', { reply: 'Qual é o seu objetivo?', asks: 'objective' }) });
+  assert.match(question.reply, /Taxas, valores e parcelas/);
+  assert.equal(question.stage, 'Consulta');
+  const optOut = await hybridSimulate({ ...base, ledger, message: 'n manda mais', mode: 'gemini',
+    fetcher: async () => assert.fail('opt-out precisa ser local') });
+  assert.equal(optOut.optOut, true);
+});
+
+test('janelas de histórico são isoladas por conversa e evidência inventada não preenche memória', async () => {
+  const ledger = ledgerFor();
+  const request = { ...base, ledger, message: 'Oi', mode: 'gemini',
+    fetcher: async () => decision('qualificacao', 'acolher', {
+      reply: 'Tudo bem, podemos conversar.', asks: 'none',
+      objectiveEvidence: 'inventado pelo provedor',
+    }) };
+  const first = await hybridSimulate({ ...request, conversationState: { introduced: true, objectiveKnown: true } });
+  const second = await hybridSimulate(request);
+  assert.equal(first.conversationState.objectiveKnown, true);
+  assert.equal(second.conversationState.objectiveKnown, false);
+  assert.match(second.reply, /assistente virtual/);
+});
+
+test('seleção de texto gerado permanece separada do encaminhamento do Gemini', async () => {
+  const result = await hybridSimulate({ ...base, ledger: ledgerFor(), message: 'preciso de uma análise individual',
+    fetcher: async () => decision('atendimento humano', 'retorno', { reply: 'Uma pessoa pode revisar o caso.' }) });
+  assert.equal(result.handoff, true);
+  assert.equal(result.aiClassification, true);
+  assert.equal(result.replyOrigin, 'local');
+  assert.match(result.reply, /revisão humana/);
 });

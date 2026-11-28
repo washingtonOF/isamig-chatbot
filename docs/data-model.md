@@ -33,3 +33,5 @@ A gravação de `lab/campaigns` usa revisão numérica. Campanhas segmentadas ar
 `settings/agent` mantém nome, personalidade, tom, instruções, ativação, modelo e limites de tokens. As credenciais do provedor permanecem no ambiente do servidor. Backups anteriores continuam compatíveis com os padrões dos novos campos.
 
 `aiUsage/{AAAA-MM}` guarda totais mensais e diários em UTC. Cada total contém tokens de entrada, de saída, reservas pendentes ou sem medição e número de solicitações. As reservas e conciliações são transacionais. As métricas ficam fora do backup do laboratório e o documento não contém mensagens nem credenciais.
+
+O campo opcional `agentState` em cada conversa guarda apenas indicadores booleanos de objetivo e prazo conhecidos, identificação do assistente virtual e temas de qualificação já perguntados. O laboratório independente reinicia seu resumo ao reiniciar a simulação. Conversas e backups anteriores aceitam o campo ausente.

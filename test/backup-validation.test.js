@@ -17,3 +17,16 @@ test('mantém compatibilidade com carteiras legadas e valida vínculos no backup
  book.mailings[0].contactIds=['ausente'];
  assert.equal(inspectBackup(data),null);
 });
+
+test('backup preserva resumo booleano do agente por conversa e rejeita valores inválidos', async () => {
+ const {prepareRestore}=await import('../lib/backup-validation.js');
+ const data=backup();
+ const thread={id:'t',name:'Cliente fictício',mode:'Automático',stage:'Consulta',messages:[],
+  agentState:{objectiveKnown:true,introduced:true,timingKnown:false,askedObjective:true,askedTiming:false,private:'omitido'}};
+ data.documents['lab/conversations']={revision:1,threads:[thread]};
+ const restored=prepareRestore(data).documents['lab/conversations'].threads[0];
+ assert.equal(restored.agentState.objectiveKnown,true);
+ assert.equal(restored.agentState.private,undefined);
+ thread.agentState.timingKnown='sim';
+ assert.equal(inspectBackup(data),null);
+});
