@@ -1,7 +1,7 @@
 import express from 'express';
 import {classify} from './lib/commercial-flow.js';
 import {respond} from './lib/response-engine.js';
-import {timingSafeEqual} from 'node:crypto';
+import {timingSafeEqual,createHmac,randomBytes} from 'node:crypto';
 const app=express();
 const token=process.env.ADMIN_TOKEN;
 if(!token||token.length<32)throw new Error('ADMIN_TOKEN must contain at least 32 characters');
@@ -14,14 +14,18 @@ app.use((req,res,next)=>{
  next();
 });
 app.get('/health',(_,res)=>res.json({ok:true}));
+const revoked=new Map();
+function session(req){const raw=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('isamig_session='))?.slice(15)||'';const [id,expiry,sig]=raw.split('.');if(!id||!expiry||!sig||Number(expiry)<=Date.now()||revoked.has(id))return null;const expected=createHmac('sha256',token).update(id+'.'+expiry).digest('hex');return sig.length===expected.length&&timingSafeEqual(Buffer.from(sig),Buffer.from(expected))?{id,expiry:Number(expiry)}:null}
 app.use('/api',(req,res,next)=>{
  res.set('Cache-Control','no-store');
  const supplied=Buffer.from(req.get('authorization')||'');
  const expected=Buffer.from('Bearer '+token);
- if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return res.sendStatus(401);
+ if(!session(req)&&(supplied.length!==expected.length||!timingSafeEqual(supplied,expected)))return res.sendStatus(401);
  next();
 });
 app.use('/api',express.json({limit:'8kb'}));
+app.post('/api/session',(req,res)=>{if(req.get('sec-fetch-site')==='cross-site')return res.sendStatus(403);const supplied=Buffer.from(req.get('authorization')||'');const expected=Buffer.from('Bearer '+token);if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return res.sendStatus(401);const remember=req.body?.remember===true,ttl=remember?2592000000:43200000,id=randomBytes(24).toString('hex'),expiry=Date.now()+ttl,sig=createHmac('sha256',token).update(id+'.'+expiry).digest('hex');res.cookie('isamig_session',id+'.'+expiry+'.'+sig,{httpOnly:true,secure:process.env.RENDER==='true',sameSite:'strict',path:'/',...(remember?{maxAge:ttl}:{})});res.json({ok:true})});
+app.post('/api/logout',(req,res)=>{const s=session(req);if(s)revoked.set(s.id,s.expiry);for(const [id,expiry] of revoked)if(expiry<Date.now())revoked.delete(id);res.clearCookie('isamig_session',{path:'/',httpOnly:true,sameSite:'strict',secure:process.env.RENDER==='true'});res.json({ok:true})});
 app.get('/api/status',(_,res)=>res.json({state:'disconnected',mode:'simulation',provider:'meta-cloud-planned'}));
 app.post('/api/connect',(_,res)=>res.status(409).json({error:'Integração experimental desativada'}));
 app.post('/api/simulate',(req,res)=>{
