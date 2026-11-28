@@ -1,4 +1,5 @@
 import express from 'express';
+import {respond} from './lib/response-engine.js';
 import {timingSafeEqual} from 'node:crypto';
 const app=express();
 const token=process.env.ADMIN_TOKEN;
@@ -25,14 +26,11 @@ app.post('/api/connect',(_,res)=>res.status(409).json({error:'Integração exper
 app.post('/api/simulate',(req,res)=>{
  const message=req.body?.message;
  if(typeof message!=='string'||!message.trim()||message.length>2000)return res.status(400).json({error:'Mensagem inválida'});
- const t=message.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- const handoff=/\b(atendente|humano|parar|cancelar)\b/.test(t);
- const reply=handoff?'Atendimento automático encerrado nesta simulação. Solicitação de atendimento humano.':'Olá! Sou o assistente virtual IsaMig. Como posso ajudar?';
- res.json({reply,handoff,simulation:true});
+ res.json(respond(message));
 });
 app.use(express.static('public',{setHeaders(res){res.set('Cache-Control','no-cache')}}));
 app.use((err,req,res,next)=>{
  if(res.headersSent)return next(err);
  res.status(err.status===413?413:err.status===400?400:500).json({error:'Não foi possível processar a solicitação'});
 });
-app.listen(Number(process.env.PORT||3000),process.env.HOST||'127.0.0.1');
+app.listen(Number(process.env.PORT||3000),process.env.HOST||(process.env.RENDER==='true'?'0.0.0.0':'127.0.0.1'));
