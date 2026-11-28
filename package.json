@@ -1,12 +1,17 @@
 {
   "name": "isamig-chatbot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.js"
+    "start": "node --env-file-if-exists=.env server.js"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "@whiskeysockets/baileys": "^6.7.18",
+    "qrcode": "^1.5.4"
   }
 }
