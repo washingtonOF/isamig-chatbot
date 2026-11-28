@@ -16,11 +16,20 @@ app.use((req,res,next)=>{
 app.get('/health',(_,res)=>res.json({ok:true}));
 const revoked=new Map();
 function session(req){const raw=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('isamig_session='))?.slice(15)||'';const [id,expiry,sig]=raw.split('.');if(!id||!expiry||!sig||Number(expiry)<=Date.now()||revoked.has(id))return null;const expected=createHmac('sha256',token).update(id+'.'+expiry).digest('hex');return /^[a-f0-9]{64}$/.test(sig)&&Number.isSafeInteger(Number(expiry))&&timingSafeEqual(Buffer.from(sig),Buffer.from(expected))?{id,expiry:Number(expiry)}:null}
+const authFailures=new Map();
+const authWindow=15*60*1000;
 app.use('/api',(req,res,next)=>{
  res.set('Cache-Control','no-store');
  const supplied=Buffer.from(req.get('authorization')||'');
  const expected=Buffer.from('Bearer '+token);
- if(!session(req)&&(supplied.length!==expected.length||!timingSafeEqual(supplied,expected)))return res.sendStatus(401);
+ if(!session(req)&&(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))){
+ const now=Date.now(),key=req.ip||'unknown';
+ for(const [ip,v] of authFailures)if(v.until<=now)authFailures.delete(ip);
+ let entry=authFailures.get(key);
+ if(!entry){if(authFailures.size>=10000){res.set('Retry-After','60');return res.sendStatus(429)}entry={count:0,until:now+authWindow};authFailures.set(key,entry)}
+ if(entry.count>=20){res.set('Retry-After',String(Math.ceil((entry.until-now)/1000)));return res.sendStatus(429)}
+ entry.count++;return res.sendStatus(401);
+ }
  next();
 });
 app.use('/api',(req,res,next)=>{if(!['GET','HEAD','OPTIONS'].includes(req.method)&&req.get('sec-fetch-site')==='cross-site')return res.sendStatus(403);next()});
