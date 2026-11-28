@@ -1,3 +1,4 @@
+import { validateConversationState } from './lib/conversation-context.js';
 import {previewRestore} from './lib/restore-transaction.js';
 import {inspectBackup} from './lib/backup-validation.js';
 import {validateContacts,validateThreads,validateCampaigns,validateLibrary,validateMailings,preservesOptOuts} from './lib/storage-validation.js';
@@ -197,12 +198,14 @@ app.post('/api/simulate', async (req, res) => {
  if (!serviceModes.includes(mode)) return res.status(400).json({ error: 'Modo de atendimento inválido' });
  const history = validateHistory(req.body?.history);
  if (!history) return res.status(400).json({ error: 'Histórico inválido' });
+ const conversationState = validateConversationState(req.body?.conversationState);
+ if (!conversationState) return res.status(400).json({ error: 'Resumo da conversa inválido' });
  const context = await loadAgentContext();
  if (context.configurationSource !== 'firestore' && draft) {
   context.config = { ...validateAgent(draft.agent), rules: validateLibrary(draft.rules, 0),
    knowledge: validateLibrary(draft.knowledge, 0), aiEnabled: false };
  }
- res.json(await hybridSimulate({ ...context, message, stage, history, mode }));
+ res.json(await hybridSimulate({ ...context, message, stage, history, mode, conversationState }));
 });
 app.use(express.static(publicRoot,{setHeaders(res){res.set('Cache-Control','no-cache')}}));
 app.use((err,req,res,next)=>{

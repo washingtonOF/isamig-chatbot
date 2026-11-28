@@ -30,7 +30,7 @@ A aba **Agente de IA** reúne perfil, provedor, consumo e simulador de múltiplo
 
 O Gemini é opcional e começa desativado. Para habilitá-lo, use uma chave de um projeto dedicado do Google AI Studio com **faturamento desativado** e um modelo disponível na sua cota gratuita. Configure `GEMINI_API_KEY` e `AI_FREE_TIER_CONFIRMED=true` exclusivamente no servidor. Esse sinal registra a confirmação do operador. A aplicação não consulta o faturamento do Google. Em seguida, habilite a IA na aba de configuração. A estimativa de US$ 0,00 pressupõe esse plano gratuito. O projeto não provisiona serviços nem altera o faturamento.
 
-O modelo recebe somente o contexto limitado da simulação fictícia, filtrado para excluir padrões de dados sensíveis e instruções manipulativas. Ele devolve uma intenção e uma estratégia estruturadas. O servidor escolhe a redação e controla o funil, a qualificação e o encaminhamento, sem ferramentas para executar ações externas. A qualificação registra objetivo e prazo, sem solicitar CPF ou dados bancários e sem aprovação de crédito.
+O modelo recebe somente o contexto limitado da simulação fictícia, filtrado para excluir padrões de dados sensíveis e instruções manipulativas. Ele devolve uma intenção, referências, evidências de qualificação e uma resposta curta redigida para o turno. O servidor valida o texto e mantém o controle do funil e do encaminhamento, sem ferramentas para executar ações externas. A qualificação registra objetivo e prazo, sem solicitar CPF ou dados bancários e sem aprovação de crédito.
 
 Os limites diário e mensal usam UTC. O Firestore reserva uma estimativa conservadora antes de cada chamada e registra entrada e saída quando há medição do provedor. Falhas sem medição mantêm a reserva no período para evitar gasto repetido. Quando o orçamento se esgota, o provedor falha ou o modo local é selecionado, as regras locais continuam operando.
 
@@ -39,3 +39,9 @@ Os limites diário e mensal usam UTC. O Firestore reserva uma estimativa conserv
 **Automático (híbrido)** dá prioridade a uma automação ou resposta direta da base. **Gemini prioritário** tenta consultar o provedor primeiro, com resposta local quando necessário. **Somente automações locais** não usa o provedor. Ambos os modos com Gemini exigem que **Usar IA na simulação** esteja salvo no Firebase. Descadastro, proteção de dados e encaminhamento local continuam prioritários em todos os modos.
 
 O diagnóstico explica a decisão de cada turno. **Testar conexão com o Gemini** usa uma solicitação técnica fictícia com o modelo salvo e consome a mesma cota. O teste pode ser usado com a IA desativada no perfil e exige a configuração gratuita do servidor, o Firebase e saldo de tokens.
+
+### Respostas conversacionais
+
+Em **Gemini prioritário**, o assistente usa o perfil salvo e redige a resposta sempre que puder atender com segurança. A origem exibida diferencia **Resposta gerada pelo Gemini**, **Resposta local · classificação Gemini** e **Resposta local**. Perguntas sobre valores, aprovação e situação de proposta seguem para uma resposta local segura. Dúvidas de negócio precisam de referência pertinente ou são respondidas com orientação para revisão humana.
+
+Cada conversa mantém um resumo com indicadores de objetivo, prazo, apresentação e perguntas de qualificação. A simulação envia ao Gemini até seis mensagens recentes filtradas, com até 300 caracteres cada, e até três referências da base. O teto de saída é de 512 tokens, cobertos pela reserva transacional. O resumo não guarda dados pessoais.

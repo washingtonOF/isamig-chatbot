@@ -144,9 +144,9 @@ export function renderAgent({ view, el, model, persist, drafts }) {
   header.append(avatar, title, reset);
   chat.className = 'agent-chat'; chat.setAttribute('role', 'log'); chat.setAttribute('aria-label', 'Histórico da simulação');
   testForm.className = 'agent-composer'; label.className = 'agent-message-input'; message.rows = 2;
-  let history = [], stage = 'Atendimento inicial', stopped = false;
+  let history = [], conversationState, stage = 'Atendimento inicial', stopped = false;
   reset.onclick = () => {
-    history = []; stage = 'Atendimento inicial'; stopped = false;
+    history = []; conversationState = undefined; stage = 'Atendimento inicial'; stopped = false;
     chat.replaceChildren(); resultText.textContent = ''; message.value = ''; run.disabled = false; message.focus();
   };
   function bubble(text, className, source, detail) {
@@ -164,14 +164,15 @@ export function renderAgent({ view, el, model, persist, drafts }) {
     resultText.textContent = 'Processando mensagem…';
     try {
       const response = await fetch('/api/simulate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, history, stage, mode: mode.value, draft: drafts(text) }) });
+        body: JSON.stringify({ message: text, history, conversationState, stage, mode: mode.value, draft: drafts(text) }) });
       if (!response.ok) throw Error();
       const result = await response.json();
       stage = result.stage;
+      conversationState = result.conversationState;
       const displayed = result.privacyBlocked ? '[Entrada omitida por segurança]' : text;
       bubble(displayed, 'agent-customer', 'Cliente');
-      const gemini = result.source === 'ai' || result.handoff && result.aiDiagnostic.code === 'used';
-      bubble(result.reply, gemini ? 'agent-gemini' : 'agent-local', gemini ? 'Gemini' : 'Resposta local',
+      const gemini = result.replyOrigin === 'gemini';
+      bubble(result.reply, gemini ? 'agent-gemini' : 'agent-local', gemini ? 'Resposta gerada pelo Gemini' : result.aiClassification ? 'Resposta local · classificação Gemini' : 'Resposta local',
         result.aiDiagnostic.message);
       while (chat.children.length > 16) chat.firstChild.remove();
       chat.scrollTop = chat.scrollHeight;
