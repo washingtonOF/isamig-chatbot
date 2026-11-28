@@ -4,14 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.js"
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
-    "express": "^5.1.0",
-    "@whiskeysockets/baileys": "^6.7.18",
-    "qrcode": "^1.5.4"
+    "express": "^5.1.0"
   }
 }
