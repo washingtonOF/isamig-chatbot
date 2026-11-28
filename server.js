@@ -19,16 +19,18 @@ const authFailures=new Map();
 const authWindow=15*60*1000;
 app.use('/api',(req,res,next)=>{
  res.set('Cache-Control','no-store');
- const supplied=Buffer.from(req.get('authorization')||'');
- const expected=Buffer.from('Bearer '+token);
- if(!session(req)&&(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))){
+ if(session(req))return next();
  const now=Date.now(),key=req.ip||'unknown';
  for(const [ip,v] of authFailures)if(v.until<=now)authFailures.delete(ip);
  let entry=authFailures.get(key);
+ if(entry&&entry.count>=20){res.set('Retry-After',String(Math.ceil((entry.until-now)/1000)));return res.sendStatus(429)}
+ const supplied=Buffer.from(req.get('authorization')||'');
+ const expected=Buffer.from('Bearer '+token);
+ if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){
  if(!entry){if(authFailures.size>=10000){res.set('Retry-After','60');return res.sendStatus(429)}entry={count:0,until:now+authWindow};authFailures.set(key,entry)}
- if(entry.count>=20){res.set('Retry-After',String(Math.ceil((entry.until-now)/1000)));return res.sendStatus(429)}
  entry.count++;return res.sendStatus(401);
  }
+ authFailures.delete(key);
  next();
 });
 app.use('/api',(req,res,next)=>{if(!['GET','HEAD','OPTIONS'].includes(req.method)&&req.get('sec-fetch-site')==='cross-site')return res.sendStatus(403);next()});
