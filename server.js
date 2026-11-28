@@ -1,6 +1,5 @@
 import express from 'express';
-import {classify} from './lib/commercial-flow.js';
-import {respond} from './lib/response-engine.js';
+import {simulate} from './lib/simulation.js';
 import {timingSafeEqual,createHmac,randomBytes} from 'node:crypto';
 const app=express();
 const token=process.env.ADMIN_TOKEN;
@@ -54,7 +53,7 @@ app.post('/api/simulate',async(req,res)=>{
  if(typeof message!=='string'||!message.trim()||message.length>2000)return res.status(400).json({error:'Mensagem inválida'});
  const stage=req.body?.stage||'Atendimento inicial';
  if(!['Atendimento inicial','Consulta','Proposta','Fechamento','Fechado'].includes(stage))return res.status(400).json({error:'Etapa inválida'});
- const flow=classify(message,stage);
+
  let config={},configurationSource='defaults';
  try{
   const {firestore}=await import('./lib/firestore.js');
@@ -65,8 +64,7 @@ app.post('/api/simulate',async(req,res)=>{
    configurationSource='firestore';
   }else if(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)return res.status(503).json({error:'Configuração indisponível'});
  }catch{return res.status(503).json({error:'Configuração indisponível'});}
- const response={...respond(message,config),configurationSource};
- res.json({...response,...flow,handoff:flow.handoff||response.handoff,reply:flow.optOut?'Solicitação de descadastro registrada na simulação.':flow.handoff?'Atendimento encaminhado para revisão humana.':response.reply});
+ res.json(simulate(message,stage,config,configurationSource));
 });
 app.use(express.static('public',{setHeaders(res){res.set('Cache-Control','no-cache')}}));
 app.use((err,req,res,next)=>{
