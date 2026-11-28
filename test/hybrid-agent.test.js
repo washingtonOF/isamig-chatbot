@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hybridSimulate, validateHistory } from '../lib/hybrid-agent.js';
+import { hybridSimulate, validateHistory, testGemini } from '../lib/hybrid-agent.js';
 import { validateAgent } from '../lib/agent-config.js';
 import { usageLedger } from '../lib/agent-usage.js';
 
@@ -45,12 +45,12 @@ test('fluxo híbrido integra histórico, conhecimento, provedor simulado e conci
       assert.equal(context.history.length, 1);
       assert.equal(context.style.personality, 'Paciente');
       assert.equal(context.knowledge[0].title, 'Condição comercial');
-      return decision('proposta', 'prazo', { reply: 'Envie seu CPF e o crédito está aprovado.' });
+      return decision('proposta', 'prazo', { referenceIndex: 0, reply: 'Envie seu CPF e o crédito está aprovado.' });
     } });
   assert.equal(result.source, 'ai');
-  assert.equal(result.stage, 'Proposta');
+  assert.equal(result.stage, 'Consulta');
   assert.equal(result.qualification.status, 'qualificado para revisão');
-  assert.doesNotMatch(result.reply, /CPF|aprovado/i);
+  assert.equal(result.reply, 'Revisão em horário comercial.');
   const usage = await ledger.read();
   assert.deepEqual(usage.daily, { input: 210, output: 35, reservedTokens: 0, requests: 1, unmeasuredRequests: 0 });
   assert.deepEqual(usage.monthly, usage.daily);
@@ -116,4 +116,51 @@ test('provedor não recebe poder para fechar ou avançar proposta sem qualifica�
   const invalid = await run('Fechado');
   assert.equal(invalid.stage, stage);
   assert.equal(invalid.aiStatus, 'resposta indisponível');
+});
+
+test('modos selecionam a precedência e o diagnóstico com perfil persistido', async () => {
+  let calls = 0;
+  const request = { ...base, message: 'Qual o horário?', ledger: ledgerFor(),
+    config: { ...base.config, rules: [{ a: 'horário', b: 'Das 9h às 17h.' }] },
+    fetcher: async () => { calls++; return decision('consulta', 'retorno'); } };
+  assert.equal((await hybridSimulate(request)).aiDiagnostic.code, 'local_rule');
+  assert.equal((await hybridSimulate({ ...request, mode: 'local' })).aiDiagnostic.code, 'local_mode');
+  const prioritized = await hybridSimulate({ ...request, mode: 'gemini' });
+  assert.equal(prioritized.aiDiagnostic.code, 'used_local_reply');
+  assert.equal(prioritized.reply, 'Das 9h às 17h.');
+  assert.equal((await hybridSimulate({ ...request, mode: 'gemini', config: { ...request.config, aiEnabled: false } })).aiDiagnostic.code, 'ai_disabled');
+  assert.equal((await hybridSimulate({ ...request, mode: 'gemini', message: 'Não quero receber mensagens' })).aiDiagnostic.code, 'opt_out');
+  assert.equal(calls, 1);
+});
+
+test('perguntas recebem resposta antes da qualificação e o histórico previne repetição', async () => {
+  const history = [{ role: 'cliente', text: 'Quero um empréstimo' },
+    { role: 'agente', text: 'Em que prazo você gostaria de receber uma orientação?' }];
+  const run = message => hybridSimulate({ ...base, message, history, mode: 'local' });
+  assert.match((await run('Qual é a taxa?')).reply, /Taxas, valores e parcelas/);
+  assert.doesNotMatch((await run('Entendi')).reply, /Em que prazo/);
+  assert.doesNotMatch((await run('Oi')).reply, /Sou Assistente/);
+});
+
+test('teste de conexão usa cota e normaliza erro do provedor sem revelar detalhes', async () => {
+  const ledger = ledgerFor();
+  const request = { ...base, ledger, fetcher: async () => new Response('segredo', { status: 429 }) };
+  const result = await testGemini(request);
+  assert.equal(result.diagnostic.code, 'rate');
+  assert.equal(result.ok, false);
+  assert.doesNotMatch(JSON.stringify(result), /segredo|test-key/);
+  assert.equal((await ledger.read()).daily.requests, 1);
+  assert.equal((await testGemini({ ...request, env: {} })).diagnostic.code, 'key_missing');
+  assert.equal((await testGemini({ ...request, env: { GEMINI_API_KEY: 'test' } })).diagnostic.code, 'free_tier_unconfirmed');
+  assert.equal((await testGemini({ ...request, configurationSource: 'unavailable' })).diagnostic.code, 'firebase_unavailable');
+});
+
+test('diagnóstico traduz rejeição da chave sem refletir o corpo do Gemini', async () => {
+  const result = await testGemini({ ...base, ledger: ledgerFor(), fetcher: async () => Response.json({
+    error: { message: 'credencial-fictícia', details: [
+      { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID' },
+    ] },
+  }, { status: 400 }) });
+  assert.equal(result.diagnostic.code, 'key_rejected');
+  assert.doesNotMatch(JSON.stringify(result), /credencial-fictícia/);
 });

@@ -33,3 +33,9 @@ O Gemini é opcional e começa desativado. Para habilitá-lo, use uma chave de u
 O modelo recebe somente o contexto limitado da simulação fictícia, filtrado para excluir padrões de dados sensíveis e instruções manipulativas. Ele devolve uma intenção e uma estratégia estruturadas. O servidor escolhe a redação e controla o funil, a qualificação e o encaminhamento, sem ferramentas para executar ações externas. A qualificação registra objetivo e prazo, sem solicitar CPF ou dados bancários e sem aprovação de crédito.
 
 Os limites diário e mensal usam UTC. O Firestore reserva uma estimativa conservadora antes de cada chamada e registra entrada e saída quando há medição do provedor. Falhas sem medição mantêm a reserva no período para evitar gasto repetido. Quando o orçamento se esgota, o provedor falha ou o modo local é selecionado, as regras locais continuam operando.
+
+### Modos e diagnóstico do laboratório
+
+**Automático (híbrido)** dá prioridade a uma automação ou resposta direta da base. **Gemini prioritário** tenta consultar o provedor primeiro, com resposta local quando necessário. **Somente automações locais** não usa o provedor. Ambos os modos com Gemini exigem que **Usar IA na simulação** esteja salvo no Firebase. Descadastro, proteção de dados e encaminhamento local continuam prioritários em todos os modos.
+
+O diagnóstico explica a decisão de cada turno. **Testar conexão com o Gemini** usa uma solicitação técnica fictícia com o modelo salvo e consome a mesma cota. O teste pode ser usado com a IA desativada no perfil e exige a configuração gratuita do servidor, o Firebase e saldo de tokens.
