@@ -11,3 +11,7 @@ test('scripts inline do painel possuem sintaxe JavaScript válida',()=>{
 test('painel preserva controles comerciais essenciais',()=>{
  for(const id of ['customerStage','filterMode','filterPriority','internalNote','followup','quickReply','tagForm']) assert.ok(html.includes('id="'+id+'"'),id);
 });
+
+test('painel registra Mailing e Campanhas na navegação',()=>{
+ for(const page of ['Mailing','Campanhas'])assert.ok(html.includes("pages['"+page+"']="),page);
+});
