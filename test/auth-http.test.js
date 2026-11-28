@@ -15,6 +15,9 @@ test('HTTP authentication, session and rate limit',async t=>{
  const headers={authorization:'Bearer '+token,'content-type':'application/json'};
  assert.equal((await fetch(base+'/api/status')).status,401);
  assert.equal((await fetch(base+'/api/storage/backup')).status,401);
+ assert.equal((await fetch(base+'/api/storage/backup/inspect',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
+ assert.equal((await fetch(base+'/api/storage/backup/preview',{method:'POST',headers,body:'{}'})).status,400);
+ assert.equal((await fetch(base+'/api/storage/backup/inspect',{method:'POST',headers,body:'{}'})).status,400);
  assert.equal((await fetch(base+'/api/status',{headers})).status,200);
  assert.equal((await fetch(base+'/api/session',{method:'POST',headers:{...headers,'sec-fetch-site':'cross-site'},body:'{}'})).status,403);
  const login=await fetch(base+'/api/session',{method:'POST',headers,body:'{}'});assert.equal(login.status,200);
