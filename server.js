@@ -23,7 +23,7 @@ const dashboard=readFileSync(new URL('./public/index.html',import.meta.url),'utf
 const scriptHashes=[...dashboard.matchAll(/<script>([\s\S]*?)<\/script>/gi)]
  .map(([,script])=>"'sha256-"+createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64')+"'");
 const csp="default-src 'none'; script-src 'self' "+scriptHashes.join(' ')+
- "; style-src 'self' 'unsafe-inline'; img-src 'self' https://grupoisamig.com.br; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+ "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://grupoisamig.com.br; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 app.use((req,res,next)=>{
  res.set('Content-Security-Policy',csp);
