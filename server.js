@@ -14,6 +14,8 @@ const app=express();
 const token=process.env.ADMIN_TOKEN;
 if(!token||token.length<32)throw new Error('ADMIN_TOKEN must contain at least 32 characters');
 app.disable('x-powered-by');
+// Render terminates TLS and forwards one trusted proxy hop; use the client IP for per-IP auth throttling.
+app.set('trust proxy', process.env.RENDER === 'true' ? 1 : false);
 const publicRoot=fileURLToPath(new URL('./public/',import.meta.url));
 const dashboard=readFileSync(new URL('./public/index.html',import.meta.url),'utf8');
 const scriptHashes=[...dashboard.matchAll(/<script>([\s\S]*?)<\/script>/gi)]
