@@ -53,13 +53,18 @@ async function resolveWhatsAppVersion() {
     value.length === 3 &&
     value.every(Number.isInteger);
 
-  // WhatsApp Web live revision is authoritative; the bundled Baileys
-  // revision can report isLatest while already being rejected by WhatsApp.
+  // Baileys 6.7.22 returns its bundled (old) revision on lookup failure
+  // instead of throwing. Never mistake that fallback for the live revision.
   try {
     const live = await fetchLatestWaWebVersion({
+      timeout: 8000,
       signal: AbortSignal.timeout(8000),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'sec-fetch-site': 'none',
+      },
     });
-    if (validVersion(live?.version)) {
+    if (live?.isLatest === true && validVersion(live.version)) {
       console.info(JSON.stringify({
         event: 'whatsapp_protocol_version',
         version: live.version.join('.'),
@@ -67,6 +72,13 @@ async function resolveWhatsAppVersion() {
       }));
       return live.version;
     }
+    console.warn(JSON.stringify({
+      event: 'whatsapp_live_version_unavailable',
+      isLatest: live?.isLatest === true,
+      fallbackVersion: validVersion(live?.version) ? live.version.join('.') : null,
+      reason: String(live?.error?.message || live?.error?.code || 'live_revision_not_confirmed').slice(0, 160),
+      statusCode: Number(live?.error?.response?.status || live?.error?.statusCode) || null,
+    }));
   } catch (error) {
     console.warn(JSON.stringify({
       event: 'whatsapp_live_version_unavailable',
@@ -74,19 +86,28 @@ async function resolveWhatsAppVersion() {
     }));
   }
 
-  // Fallback only when the live WhatsApp endpoint is unavailable.
+  // The maintainer endpoint is only a fallback when it explicitly confirms
+  // a successful fetch. It must never return Baileys' bundled stale default.
   try {
     const maintained = await fetchLatestBaileysVersion({
+      timeout: 8000,
       signal: AbortSignal.timeout(8000),
     });
-    if (validVersion(maintained?.version)) {
+    if (maintained?.isLatest === true && validVersion(maintained.version)) {
       console.warn(JSON.stringify({
         event: 'whatsapp_protocol_version',
         version: maintained.version.join('.'),
-        source: 'baileys-fallback',
+        source: 'baileys-maintained',
       }));
       return maintained.version;
     }
+    console.warn(JSON.stringify({
+      event: 'whatsapp_baileys_version_unavailable',
+      isLatest: maintained?.isLatest === true,
+      fallbackVersion: validVersion(maintained?.version) ? maintained.version.join('.') : null,
+      reason: String(maintained?.error?.message || maintained?.error?.code || 'maintained_revision_not_confirmed').slice(0, 160),
+      statusCode: Number(maintained?.error?.response?.status || maintained?.error?.statusCode) || null,
+    }));
   } catch (error) {
     console.warn(JSON.stringify({
       event: 'whatsapp_baileys_version_unavailable',
@@ -94,7 +115,7 @@ async function resolveWhatsAppVersion() {
     }));
   }
 
-  throw new Error('Não foi possível obter uma versão compatível do protocolo WhatsApp Web.');
+  throw new Error('Não foi possível confirmar uma versão atual do protocolo WhatsApp Web. A conexão foi interrompida para evitar usar uma versão antiga.');
 }
 
 export async function start() {
