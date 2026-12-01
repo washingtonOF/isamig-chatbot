@@ -20,6 +20,16 @@ Para sincronizar a carteira, os mailings e as campanhas, configure `FIREBASE_PRO
 
 A configuração mantém os canais em modo de simulação. Backups JSON podem ser exportados, inspecionados e consultados em prévia somente leitura.
 
+## WhatsApp Web experimental
+
+A página **Conexões** permite iniciar o pareamento pelo QR Code usando Baileys. No celular, abra **WhatsApp → Configurações → Aparelhos conectados → Conectar aparelho** e leia o QR exibido no painel. A sessão local é gravada em `sessions/whatsapp`, diretório ignorado pelo Git.
+
+Nesta fase, o sistema recebe mensagens individuais, aplica o filtro de conteúdo e o limite de 200 caracteres e exibe as mensagens no painel. O envio é exclusivamente manual, para um número informado pelo operador; não há resposta automática, campanhas ou envio em massa pelo conector. Mensagens de grupos e status são ignoradas. O histórico de mensagens desta primeira fase fica em memória e é limpo quando o processo reinicia.
+
+**Hospedagem:** o serviço atual do Render está no plano gratuito. O sistema de arquivos desse plano não é persistente e o serviço pode suspender após inatividade. Mantenha a página **Conexões** aberta durante os testes (ela consulta o estado periodicamente); uma reinicialização pode exigir novo pareamento. Para manter a conexão e a sessão estáveis continuamente, será necessário posteriormente escolher uma hospedagem com processo sempre ativo e armazenamento persistente.
+
+**Segurança:** use somente o número secundário de testes. A integração usa Baileys, uma biblioteca não oficial, sem vínculo com a Meta/WhatsApp. A versão está fixada em 6.7.22 para incluir a correção de segurança publicada para versões anteriores. Não coloque arquivos da pasta de sessão em commits, backups públicos ou chamados de suporte.
+
 ## Validação
 
 Rode `npm test` e `npm audit --omit=dev --audit-level=moderate`. Os testes automatizados usam dados fictícios e executam sem credenciais de produção.
