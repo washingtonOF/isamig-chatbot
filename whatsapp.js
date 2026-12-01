@@ -1,6 +1,6 @@
 import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { inspectMessage, MAX_MESSAGE_LENGTH } from './lib/message-guard.js';
 
 const sessionDir = process.env.WHATSAPP_SESSION_DIR || './sessions/whatsapp';
@@ -95,7 +95,8 @@ export async function start() {
         }
         if (code === DisconnectReason.loggedOut) {
           connectionState = 'logged_out';
-          lastError = 'A sessão foi encerrada pelo WhatsApp. Desconecte o aparelho e gere um novo QR Code.';
+          lastError = 'A sessão foi encerrada pelo WhatsApp. Gere um novo QR Code para parear novamente.';
+          await rm(sessionDir, { recursive: true, force: true }).catch(() => {});
           return;
         }
         connectionState = 'disconnected';
