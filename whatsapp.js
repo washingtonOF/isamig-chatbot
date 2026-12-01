@@ -48,31 +48,53 @@ export function listMessages() {
 }
 
 async function resolveWhatsAppVersion() {
-  let result;
-  let source = 'baileys-maintained';
+  const validVersion = value =>
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every(Number.isInteger);
+
+  // WhatsApp Web live revision is authoritative; the bundled Baileys
+  // revision can report isLatest while already being rejected by WhatsApp.
   try {
-    result = await fetchLatestBaileysVersion({ timeout: 8000 });
-  } catch {
-    result = { isLatest: false };
-  }
-  if (!result?.isLatest || !Array.isArray(result.version) || result.version.length !== 3) {
-    source = 'whatsapp-web-live';
-    try {
-      result = await fetchLatestWaWebVersion({ timeout: 8000 });
-    } catch {
-      result = { isLatest: false };
+    const live = await fetchLatestWaWebVersion({
+      signal: AbortSignal.timeout(8000),
+    });
+    if (validVersion(live?.version)) {
+      console.info(JSON.stringify({
+        event: 'whatsapp_protocol_version',
+        version: live.version.join('.'),
+        source: 'whatsapp-web-live',
+      }));
+      return live.version;
     }
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'whatsapp_live_version_unavailable',
+      message: String(error?.message || 'fetch_failed').slice(0, 160),
+    }));
   }
-  if (!result?.isLatest || !Array.isArray(result.version) || result.version.length !== 3 ||
-      !result.version.every(Number.isInteger)) {
-    throw new Error('Não foi possível obter uma versão compatível do protocolo WhatsApp Web.');
+
+  // Fallback only when the live WhatsApp endpoint is unavailable.
+  try {
+    const maintained = await fetchLatestBaileysVersion({
+      signal: AbortSignal.timeout(8000),
+    });
+    if (validVersion(maintained?.version)) {
+      console.warn(JSON.stringify({
+        event: 'whatsapp_protocol_version',
+        version: maintained.version.join('.'),
+        source: 'baileys-fallback',
+      }));
+      return maintained.version;
+    }
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'whatsapp_baileys_version_unavailable',
+      message: String(error?.message || 'fetch_failed').slice(0, 160),
+    }));
   }
-  console.info(JSON.stringify({
-    event: 'whatsapp_protocol_version',
-    version: result.version.join('.'),
-    source,
-  }));
-  return result.version;
+
+  throw new Error('Não foi possível obter uma versão compatível do protocolo WhatsApp Web.');
 }
 
 export async function start() {
