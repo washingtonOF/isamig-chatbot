@@ -226,7 +226,7 @@ function renderWhatsappPanel(){
  actions.className='toolbar';
  for(const b of [connect,disconnect,refreshButton]){b.className='action';b.type='button';actions.append(b)}
  card.append(el('h2','Conectar WhatsApp Web'),el('p','Abra o WhatsApp no celular: Configurações → Aparelhos conectados → Conectar aparelho. Escaneie o QR Code abaixo.'),status,qr,actions);
- const hint=el('p','A conexão é experimental. Não há respostas automáticas: as mensagens recebidas aparecem abaixo e o envio é sempre manual.');
+ const hint=el('p','A conexão é experimental. Não há respostas automáticas: as mensagens recebidas aparecem abaixo e o envio é sempre manual. Mantenha esta página aberta durante os testes: o Render gratuito pode suspender o serviço após inatividade, e reinicializações podem exigir novo pareamento.');
  card.append(hint);
  const inbox=el('article'),list=el('div'),compose=el('form'),phoneLabel=el('label','Telefone do destinatário (DDI + DDD + número)'),phone=el('input'),messageLabel=el('label','Mensagem (máximo 200 caracteres)'),message=el('textarea'),send=el('button','Enviar mensagem manualmente'),sendStatus=el('p');
  phone.inputMode='numeric';phone.maxLength=15;phone.placeholder='5585999999999';phone.required=true;
