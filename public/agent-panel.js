@@ -127,7 +127,7 @@ export function renderAgent({ view, el, model, persist, drafts }) {
   };
 
   const lab = el('article'), testForm = el('form'), label = el('label', 'Mensagem fictícia'), message = el('textarea');
-  message.required = true; message.maxLength = 2000; label.append(message);
+  message.required = true; message.maxLength = 200; label.append(message);
   const run = el('button', 'Simular resposta'), reset = el('button', 'Reiniciar simulação');
   run.className = reset.className = 'action'; reset.type = 'button';
   const mode = el('select'), modeLabel = el('label', 'Modo de atendimento'), chat = el('div'), resultText = el('p');
