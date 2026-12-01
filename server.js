@@ -1,4 +1,5 @@
 import { validateConversationState } from './lib/conversation-context.js';
+import { MAX_MESSAGE_LENGTH, inspectMessage } from './lib/message-guard.js';
 import {previewRestore} from './lib/restore-transaction.js';
 import {inspectBackup} from './lib/backup-validation.js';
 import {validateContacts,validateThreads,validateCampaigns,validateLibrary,validateMailings,preservesOptOuts} from './lib/storage-validation.js';
@@ -192,10 +193,44 @@ async function loadAgentContext() {
 app.post('/api/ai/test', async (req, res) => {
  res.json(await testGemini(await loadAgentContext()));
 });
+const simulationAttempts = new Map();
+const simulationWindow = 60 * 1000;
+const simulationMaxAttempts = 20;
+let nextSimulationSweep = 0;
+function allowSimulation(req, res) {
+ const now = Date.now(), key = req.ip || 'unknown';
+ if (now >= nextSimulationSweep) {
+  for (const [ip, entry] of simulationAttempts) if (entry.until <= now) simulationAttempts.delete(ip);
+  nextSimulationSweep = now + 60000;
+ }
+ let entry = simulationAttempts.get(key);
+ if (entry?.until <= now) { simulationAttempts.delete(key); entry = undefined; }
+ if (!entry) {
+  if (simulationAttempts.size >= 10000) return false;
+  entry = { count: 0, until: now + simulationWindow };
+  simulationAttempts.set(key, entry);
+ }
+ if (entry.count >= simulationMaxAttempts) {
+  res.set('Retry-After', String(Math.max(1, Math.ceil((entry.until - now) / 1000))));
+  return false;
+ }
+ entry.count++;
+ return true;
+}
 app.post('/api/simulate', async (req, res) => {
  const { message, stage = 'Atendimento inicial', draft } = req.body ?? {};
  const mode = req.body?.localOnly === true ? 'local' : req.body?.mode ?? 'hybrid';
- if (typeof message !== 'string' || !message.trim() || message.length > 2000) return res.status(400).json({ error: 'Mensagem inválida' });
+ if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'Mensagem inválida' });
+ if (message.length > MAX_MESSAGE_LENGTH) return res.status(413).json({ error: 'A mensagem ultrapassa o limite de 200 caracteres.' });
+ const inspection = inspectMessage(message);
+ if (!inspection.allowed) {
+  console.warn(JSON.stringify({ event: 'message_blocked', reason: inspection.reason, length: message.length, ip: req.ip || 'unknown', at: new Date().toISOString() }));
+  return res.status(400).json({ error: 'Mensagem bloqueada por segurança. Remova códigos, comandos ou dados de autenticação e tente novamente.' });
+ }
+ if (!allowSimulation(req, res)) {
+  res.set('Retry-After', '60');
+  return res.status(429).json({ error: 'Limite de mensagens atingido. Aguarde um minuto e tente novamente.' });
+ }
  if (!['Atendimento inicial', 'Consulta', 'Proposta', 'Fechamento', 'Fechado'].includes(stage)) return res.status(400).json({ error: 'Etapa inválida' });
  if (!serviceModes.includes(mode)) return res.status(400).json({ error: 'Modo de atendimento inválido' });
  const history = validateHistory(req.body?.history);
