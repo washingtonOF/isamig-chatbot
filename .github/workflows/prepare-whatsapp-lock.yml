@@ -1,0 +1,29 @@
+name: Prepare WhatsApp dependency lockfile
+on:
+  push:
+    branches: [feature/whatsapp-web-qr]
+    paths: [package.json]
+permissions:
+  contents: write
+jobs:
+  lockfile:
+    if: github.ref == 'refs/heads/feature/whatsapp-web-qr'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/whatsapp-web-qr
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit generated lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update WhatsApp dependency lockfile"
+            git push origin HEAD:feature/whatsapp-web-qr
+          fi
