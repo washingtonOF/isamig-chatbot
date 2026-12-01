@@ -114,7 +114,8 @@ export async function start() {
         lastError = null;
       }
       if (update.connection === 'close') {
-        const code = update.lastDisconnect?.error?.output?.statusCode;\n        console.warn(JSON.stringify({ event: 'whatsapp_connection_closed', code: code ?? null }));
+        const code = update.lastDisconnect?.error?.output?.statusCode;
+        console.warn(JSON.stringify({ event: 'whatsapp_connection_closed', code: code ?? null }));
         socket = undefined;
         qrDataUrl = null;
         if (stopping) {
