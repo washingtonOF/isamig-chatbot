@@ -6,7 +6,7 @@ import {once} from 'node:events';
 const token='test-only-'+ 'x'.repeat(40);
 test('HTTP authentication, session and rate limit',async t=>{
  const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
- const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',RENDER:'false',ADMIN_TOKEN:token,FIREBASE_SERVICE_ACCOUNT_JSON:'',GEMINI_API_KEY:'',AI_FREE_TIER_CONFIRMED:'false'},stdio:'ignore'});
+ const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',RENDER:'true',ADMIN_TOKEN:token,FIREBASE_SERVICE_ACCOUNT_JSON:'',GEMINI_API_KEY:'',AI_FREE_TIER_CONFIRMED:'false'},stdio:'ignore'});
  t.after(()=>{child.kill()});
  const base='http://127.0.0.1:'+port;
  let ready=false;
@@ -45,6 +45,8 @@ test('HTTP authentication, session and rate limit',async t=>{
  assert.match(login.headers.get('set-cookie'),/HttpOnly/i);
  for(let i=0;i<20;i++)assert.equal((await fetch(base+'/api/status',{headers:{authorization:'Bearer invalid'}})).status,401);
  const blocked=await fetch(base+'/api/status',{headers});assert.equal(blocked.status,429);assert.ok(Number(blocked.headers.get('retry-after'))>0);
+ const proxyA=await fetch(base+'/api/status',{headers:{authorization:'Bearer invalid','x-forwarded-for':'203.0.113.10'}});assert.equal(proxyA.status,401);
+ const proxyB=await fetch(base+'/api/status',{headers:{authorization:'Bearer invalid','x-forwarded-for':'203.0.113.11'}});assert.equal(proxyB.status,401);
  assert.equal((await fetch(base+'/api/status',{headers:{cookie}})).status,200);
  assert.equal((await fetch(base+'/api/logout',{method:'POST',headers:{cookie}})).status,200);
  assert.equal((await fetch(base+'/api/status',{headers:{cookie}})).status,429);
