@@ -1,4 +1,4 @@
-import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import { mkdir, rm } from 'node:fs/promises';
 import { inspectMessage, MAX_MESSAGE_LENGTH } from './lib/message-guard.js';
@@ -47,6 +47,34 @@ export function listMessages() {
   return receivedMessages.slice(-100).reverse();
 }
 
+async function resolveWhatsAppVersion() {
+  let result;
+  let source = 'baileys-maintained';
+  try {
+    result = await fetchLatestBaileysVersion({ timeout: 8000 });
+  } catch {
+    result = { isLatest: false };
+  }
+  if (!result?.isLatest || !Array.isArray(result.version) || result.version.length !== 3) {
+    source = 'whatsapp-web-live';
+    try {
+      result = await fetchLatestWaWebVersion({ timeout: 8000 });
+    } catch {
+      result = { isLatest: false };
+    }
+  }
+  if (!result?.isLatest || !Array.isArray(result.version) || result.version.length !== 3 ||
+      !result.version.every(Number.isInteger)) {
+    throw new Error('Não foi possível obter uma versão compatível do protocolo WhatsApp Web.');
+  }
+  console.info(JSON.stringify({
+    event: 'whatsapp_protocol_version',
+    version: result.version.join('.'),
+    source,
+  }));
+  return result.version;
+}
+
 export async function start() {
   if (socket || starting) return status();
   if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -86,7 +114,7 @@ export async function start() {
         lastError = null;
       }
       if (update.connection === 'close') {
-        const code = update.lastDisconnect?.error?.output?.statusCode;
+        const code = update.lastDisconnect?.error?.output?.statusCode;\n        console.warn(JSON.stringify({ event: 'whatsapp_connection_closed', code: code ?? null }));
         socket = undefined;
         qrDataUrl = null;
         if (stopping) {
