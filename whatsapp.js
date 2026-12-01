@@ -63,6 +63,7 @@ export async function start() {
       auth,
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      shouldSyncHistoryMessage: () => false,
       printQRInTerminal: false,
     });
     socket = current;
