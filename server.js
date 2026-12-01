@@ -8,6 +8,7 @@ import { excelLimit, parseExcel } from './lib/excel-import.js';
 import { providerStatus, validateAgent } from './lib/agent-config.js';
 import { hybridSimulate, validateHistory, serviceModes, testGemini } from './lib/hybrid-agent.js';
 import { usageLedger } from './lib/agent-usage.js';
+import * as whatsapp from './whatsapp.js';
 import {timingSafeEqual,createHmac,randomBytes,createHash} from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -173,7 +174,40 @@ app.get('/api/storage/backup',async(req,res)=>{
   res.json({format:'isamig-lab-backup',version:1,createdAt:new Date().toISOString(),documents});
  }catch{return res.sendStatus(503)}
 });
-app.post('/api/connect',(_,res)=>res.status(409).json({error:'Integração experimental desativada'}));
+app.get('/api/whatsapp/status', (_, res) => res.json(whatsapp.status()));
+app.get('/api/whatsapp/messages', (_, res) => res.json({ messages: whatsapp.listMessages() }));
+app.post('/api/whatsapp/connect', async (_, res) => {
+ try { res.json(await whatsapp.start()); }
+ catch { res.status(503).json({ error: 'Não foi possível iniciar o WhatsApp. Verifique as dependências e os logs do servidor.' }); }
+});
+app.post('/api/whatsapp/disconnect', async (_, res) => {
+ try { res.json(await whatsapp.stop()); }
+ catch { res.status(503).json({ error: 'Não foi possível encerrar a conexão WhatsApp.' }); }
+});
+app.post('/api/whatsapp/send', async (req, res) => {
+ const { phone, message } = req.body || {};
+ if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'Mensagem inválida.' });
+ if (message.length > MAX_MESSAGE_LENGTH) return res.status(413).json({ error: 'A mensagem ultrapassa o limite de 200 caracteres.' });
+ const inspection = inspectMessage(message);
+ if (!inspection.allowed) {
+  console.warn(JSON.stringify({ event: 'whatsapp_outbound_blocked', reason: inspection.reason, length: message.length, at: new Date().toISOString() }));
+  return res.status(400).json({ error: 'Mensagem bloqueada pelo filtro de segurança.' });
+ }
+ try {
+  await whatsapp.sendMessage(phone, message);
+  res.json({ ok: true });
+ } catch (error) {
+  res.status(400).json({ error: error.message === 'WhatsApp não está conectado.' ||
+   error.message === 'Informe um telefone com DDI e DDD, somente números.' ||
+   error.message === 'Mensagem bloqueada pelo filtro de segurança.' ||
+   error.message === 'A mensagem deve ter entre 1 e 200 caracteres.'
+   ? error.message : 'Não foi possível enviar a mensagem.' });
+ }
+});
+app.post('/api/connect', async (_, res) => {
+ try { res.json(await whatsapp.start()); }
+ catch { res.status(503).json({ error: 'Não foi possível iniciar a conexão WhatsApp.' }); }
+});
 async function loadAgentContext() {
  try {
   const { firestore } = await import('./lib/firestore.js');
