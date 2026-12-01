@@ -216,4 +216,52 @@ openPage=function(page){
   }
  }).catch(()=>{if(currentPage===page)view.append(el('p','Não foi possível carregar as ferramentas do mailing.'))});
 };
+
+let whatsappPollTimer;
+function renderWhatsappPanel(){
+ if(whatsappPollTimer)clearInterval(whatsappPollTimer);
+ const card=el('article'),status=el('p','Consultando conexão...'),qr=el('img'),actions=el('div'),connect=el('button','Gerar QR Code'),disconnect=el('button','Desconectar'),refreshButton=el('button','Atualizar');
+ status.setAttribute('role','status');
+ qr.alt='QR Code para conectar o WhatsApp Web';qr.hidden=true;qr.style.cssText='display:block;max-width:280px;width:100%;height:auto;margin:16px auto;border:1px solid #dce7e2;border-radius:12px;background:white;padding:8px';
+ actions.className='toolbar';
+ for(const b of [connect,disconnect,refreshButton]){b.className='action';b.type='button';actions.append(b)}
+ card.append(el('h2','Conectar WhatsApp Web'),el('p','Abra o WhatsApp no celular: Configurações → Aparelhos conectados → Conectar aparelho. Escaneie o QR Code abaixo.'),status,qr,actions);
+ const hint=el('p','A conexão é experimental. Não há respostas automáticas: as mensagens recebidas aparecem abaixo e o envio é sempre manual. Mantenha esta página aberta durante os testes: o Render gratuito pode suspender o serviço após inatividade, e reinicializações podem exigir novo pareamento.');
+ card.append(hint);
+ const inbox=el('article'),list=el('div'),compose=el('form'),phoneLabel=el('label','Telefone do destinatário (DDI + DDD + número)'),phone=el('input'),messageLabel=el('label','Mensagem (máximo 200 caracteres)'),message=el('textarea'),send=el('button','Enviar mensagem manualmente'),sendStatus=el('p');
+ phone.inputMode='numeric';phone.maxLength=15;phone.placeholder='5585999999999';phone.required=true;
+ message.maxLength=200;message.rows=2;message.required=true;message.placeholder='Digite uma resposta curta...';
+ phoneLabel.append(phone);messageLabel.append(message);send.className='action';send.type='submit';sendStatus.setAttribute('role','status');
+ compose.append(phoneLabel,messageLabel,send,sendStatus);
+ inbox.append(el('h2','Mensagens recebidas'),el('p','Somente conversas individuais são exibidas. Mensagens bloqueadas pelo filtro aparecem ocultadas.'),list,el('h3','Resposta manual'),compose);
+ view.replaceChildren(card,inbox);
+ async function refresh(){
+  try{
+   const [sr,mr]=await Promise.all([fetch('/api/whatsapp/status',{cache:'no-store'}),fetch('/api/whatsapp/messages',{cache:'no-store'})]);
+   if(!sr.ok||!mr.ok)throw Error();
+   const data=await sr.json(),messages=await mr.json();
+   const labels={disconnected:'Desconectado',connecting:'Iniciando conexão...',pairing:'Aguardando leitura do QR Code',connected:'WhatsApp conectado',logged_out:'Sessão encerrada no WhatsApp',error:'Erro ao iniciar conexão'};
+   status.textContent=(labels[data.state]||data.state)+(data.phone?' · Número conectado: '+data.phone:'')+(data.lastError?' · '+data.lastError:'');
+   if(data.qr){if(qr.src!==data.qr)qr.src=data.qr;qr.hidden=false;qr.style.display='block'}else{qr.removeAttribute('src');qr.hidden=true;qr.style.display='none'}
+   disconnect.disabled=!['connected','pairing','connecting'].includes(data.state);
+   connect.disabled=['connected','pairing','connecting'].includes(data.state);
+   list.replaceChildren();
+   if(!messages.messages?.length)list.append(el('p','Nenhuma mensagem recebida nesta sessão.'));
+   for(const item of messages.messages||[]){
+    const row=el('article'),title=el('strong',(item.direction==='outbound'?'Enviada para ':'Recebida de ')+item.name+' · '+item.phone);
+    row.append(title,el('p',item.text),el('small',new Date(item.timestamp).toLocaleString('pt-BR')+(item.blocked?' · Bloqueada pelo filtro de segurança':'')));
+    if(item.direction==='inbound'&&!item.blocked){const reply=el('button','Responder');reply.className='action';reply.type='button';reply.onclick=()=>{phone.value=item.phone;message.focus()};row.append(reply)}
+    list.append(row);
+   }
+  }catch{status.textContent='Não foi possível consultar o WhatsApp. Verifique a conexão do servidor.'}
+ }
+ connect.onclick=async()=>{connect.disabled=true;status.textContent='Solicitando conexão e preparando QR Code...';try{const r=await fetch('/api/whatsapp/connect',{method:'POST'});if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||'Falha ao iniciar conexão')}await refresh()}catch(e){status.textContent=e.message}finally{connect.disabled=false}};
+ disconnect.onclick=async()=>{disconnect.disabled=true;try{const r=await fetch('/api/whatsapp/disconnect',{method:'POST'});if(!r.ok)throw Error();await refresh()}catch{status.textContent='Não foi possível desconectar.'}finally{disconnect.disabled=false}};
+ refreshButton.onclick=refresh;
+ compose.onsubmit=async event=>{event.preventDefault();send.disabled=true;sendStatus.textContent='Enviando...';try{const r=await fetch('/api/whatsapp/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:phone.value,message:message.value})});const result=await r.json().catch(()=>({}));if(!r.ok)throw Error(result.error||'Falha no envio');sendStatus.textContent='Mensagem enviada.';message.value='';await refresh()}catch(e){sendStatus.textContent=e.message}finally{send.disabled=false}};
+ void refresh();
+ whatsappPollTimer=setInterval(refresh,3000);
+}
+const openBeforeWhatsapp=openPage;
+openPage=function(page){if(whatsappPollTimer){clearInterval(whatsappPollTimer);whatsappPollTimer=undefined}openBeforeWhatsapp(page);if(page==='Conexões')renderWhatsappPanel()};
 for(const p of Object.keys(pages)){const b=document.createElement('button');b.textContent=p;b.onclick=()=>openPage(p);nav.append(b)}const massNav=el('button','Mensagens enviadas em massa');massNav.onclick=()=>openPage('Mensagens enviadas em massa');nav.append(massNav);const logout=el('button','Sair');logout.id='logout';logout.className='theme-toggle';document.querySelector('aside').append(logout);logout.onclick=async()=>{try{const r=await fetch('/api/logout',{method:'POST'});if(!r.ok)throw Error();token='';location.reload()}catch{alert('Não foi possível encerrar a sessão. Tente novamente.')}};document.querySelector('#loginForm').onsubmit=async e=>{e.preventDefault();const form=e.target,secret=form.elements.secret.value,status=document.querySelector('#loginStatus'),btn=form.querySelector('button');btn.disabled=true;try{const r=await fetch('/api/session',{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({remember:form.elements.remember.checked}),cache:'no-store'});if(!r.ok)throw Error('Chave inválida ou acesso indisponível.');token='';form.reset();document.body.classList.add('authenticated');openPage('Dashboard')}catch(err){status.textContent=err.message}finally{btn.disabled=false}};fetch('/api/status',{cache:'no-store'}).then(r=>{if(r.ok&&!document.body.classList.contains('authenticated')){document.body.classList.add('authenticated');openPage('Dashboard')}}).catch(()=>{});let sessionExpiry=null;function renderSessionNotice(){const notice=document.querySelector('#sessionNotice');if(!document.body.classList.contains('authenticated'))return;notice.hidden=false;notice.replaceChildren();if(!sessionExpiry){notice.append(el('span','Prazo da sessão indisponível.'));return}const remaining=sessionExpiry-Date.now(),days=Math.ceil(remaining/86400000);notice.style.color=remaining<=86400000?'#b45309':days<=7?'#a16207':'inherit';const date=new Date(sessionExpiry).toLocaleString('pt-BR');notice.append(el('strong',remaining<=0?'Sessão expirada':remaining<=86400000?'Atenção: sessão expira em até 24 horas':days<=3?'Atenção: faltam até 3 dias':days<=7?'Lembrete: faltam até 7 dias':'Sessão ativa'),el('span',' · Validade: '+date+' · '));const link=el('a','Localizar chave no Render');link.href='https://dashboard.render.com/web/srv-dc54svkipgvc73fi8dig';link.target='_blank';link.rel='noopener noreferrer';link.style.color='inherit';notice.append(link);if(remaining<=0){document.body.classList.remove('authenticated');document.querySelector('#loginStatus').textContent='Sua sessão expirou. Entre novamente com a chave do Render.'}}async function refreshSessionNotice(){if(!document.body.classList.contains('authenticated'))return;try{const r=await fetch('/api/status',{cache:'no-store'});if(r.status===401){document.body.classList.remove('authenticated');document.querySelector('#loginStatus').textContent='Sessão encerrada. Entre novamente com a chave do Render.';return}if(!r.ok)return;const data=await r.json();sessionExpiry=data.sessionExpiresAt;renderSessionNotice()}catch{}}new MutationObserver(()=>{if(document.body.classList.contains('authenticated'))refreshSessionNotice()}).observe(document.body,{attributes:true,attributeFilter:['class']});setInterval(()=>{renderSessionNotice();refreshSessionNotice()},60000);</script></body></html>
