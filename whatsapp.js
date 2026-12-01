@@ -109,7 +109,11 @@ export async function start() {
   try {
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
     const { state: auth, saveCreds } = await useMultiFileAuthState(sessionDir);
+    // Resolve the live WhatsApp Web protocol revision and pass it to the socket.
+    // Without this option Baileys silently uses its bundled default revision.
+    const version = await resolveWhatsAppVersion();
     const current = makeWASocket({
+      version,
       auth,
       markOnlineOnConnect: false,
       syncFullHistory: false,
