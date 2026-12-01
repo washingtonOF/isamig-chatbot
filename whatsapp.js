@@ -1,22 +1,190 @@
-import makeWASocket, {useMultiFileAuthState, DisconnectReason} from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
-import {mkdir} from 'node:fs/promises';
-let socket, starting=false, state='disconnected', qr=null;
-export function status(){return {state,qr,experimental:true};}
-export async function start(){
- if(socket||starting)return;
- starting=true;state='connecting';
- try{
-  await mkdir('sessions',{recursive:true,mode:0o700});
-  const {state:auth,saveCreds}=await useMultiFileAuthState('sessions');
-  const current=makeWASocket({auth,markOnlineOnConnect:false,syncFullHistory:false});
-  socket=current;
-  current.ev.on('creds.update',saveCreds);
-  current.ev.on('connection.update',async update=>{
-   if(socket!==current)return;
-   if(update.qr){state='pairing';try{const image=await QRCode.toDataURL(update.qr);if(socket===current&&state==='pairing')qr=image;}catch{qr=null;}}
-   if(update.connection==='open'){state='connected';qr=null;}
-   if(update.connection==='close'){state='disconnected';qr=null;socket=undefined;}
+import { mkdir } from 'node:fs/promises';
+import { inspectMessage, MAX_MESSAGE_LENGTH } from './lib/message-guard.js';
+
+const sessionDir = process.env.WHATSAPP_SESSION_DIR || './sessions/whatsapp';
+let socket;
+let starting = false;
+let stopping = false;
+let reconnectTimer;
+let connectionState = 'disconnected';
+let qrDataUrl = null;
+let lastError = null;
+let receivedMessages = [];
+
+function messageText(message) {
+  let content = message?.message;
+  for (let i = 0; i < 3 && content; i++) {
+    const wrapped = content.ephemeralMessage?.message || content.viewOnceMessage?.message ||
+      content.viewOnceMessageV2?.message;
+    if (!wrapped) break;
+    content = wrapped;
+  }
+  return content?.conversation || content?.extendedTextMessage?.text ||
+    content?.imageMessage?.caption || content?.videoMessage?.caption ||
+    content?.documentMessage?.caption || content?.buttonsResponseMessage?.selectedDisplayText ||
+    content?.listResponseMessage?.title || '';
+}
+
+function rememberMessage(item) {
+  receivedMessages.push(item);
+  if (receivedMessages.length > 100) receivedMessages = receivedMessages.slice(-100);
+}
+
+export function status() {
+  return {
+    state: connectionState,
+    qr: qrDataUrl,
+    connected: connectionState === 'connected',
+    phone: socket?.user?.id?.split(':')[0] || null,
+    lastError,
+    experimental: true,
+  };
+}
+
+export function listMessages() {
+  return receivedMessages.slice(-100).reverse();
+}
+
+export async function start() {
+  if (socket || starting) return status();
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+  starting = true;
+  stopping = false;
+  connectionState = 'connecting';
+  qrDataUrl = null;
+  lastError = null;
+  try {
+    await mkdir(sessionDir, { recursive: true, mode: 0o700 });
+    const { state: auth, saveCreds } = await useMultiFileAuthState(sessionDir);
+    const current = makeWASocket({
+      auth,
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+      printQRInTerminal: false,
+    });
+    socket = current;
+    current.ev.on('creds.update', saveCreds);
+    current.ev.on('connection.update', async update => {
+      if (socket !== current) return;
+      if (update.qr) {
+        connectionState = 'pairing';
+        try {
+          const image = await QRCode.toDataURL(update.qr, { errorCorrectionLevel: 'M', margin: 2, width: 280 });
+          if (socket === current && connectionState === 'pairing') qrDataUrl = image;
+        } catch {
+          qrDataUrl = null;
+          lastError = 'Não foi possível gerar o QR Code.';
+        }
+      }
+      if (update.connection === 'open') {
+        connectionState = 'connected';
+        qrDataUrl = null;
+        lastError = null;
+      }
+      if (update.connection === 'close') {
+        const code = update.lastDisconnect?.error?.output?.statusCode;
+        socket = undefined;
+        qrDataUrl = null;
+        if (stopping) {
+          connectionState = 'disconnected';
+          return;
+        }
+        if (code === DisconnectReason.loggedOut) {
+          connectionState = 'logged_out';
+          lastError = 'A sessão foi encerrada pelo WhatsApp. Desconecte o aparelho e gere um novo QR Code.';
+          return;
+        }
+        connectionState = 'disconnected';
+        lastError = 'Conexão interrompida. Tentando reconectar automaticamente.';
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = undefined;
+            void start().catch(() => {});
+          }, 2500);
+        }
+      }
+    });
+    current.ev.on('messages.upsert', event => {
+      if (event.type !== 'notify') return;
+      for (const item of event.messages || []) {
+        if (item.key?.fromMe || !item.key?.remoteJid || item.key.remoteJid.endsWith('@g.us') ||
+            item.key.remoteJid === 'status@broadcast') continue;
+        const rawText = messageText(item).trim();
+        if (!rawText) continue;
+        const inspection = inspectMessage(rawText);
+        const safeText = inspection.allowed
+          ? rawText
+          : '[Mensagem ocultada pelo filtro de segurança]';
+        rememberMessage({
+          id: String(item.key.id || ''),
+          remoteJid: item.key.remoteJid,
+          phone: item.key.remoteJid.split('@')[0].split(':')[0],
+          name: String(item.pushName || 'Contato').slice(0, 80),
+          text: safeText.slice(0, MAX_MESSAGE_LENGTH + 60),
+          direction: 'inbound',
+          blocked: !inspection.allowed,
+          reason: inspection.allowed ? null : inspection.reason,
+          timestamp: Number(item.messageTimestamp || Math.floor(Date.now() / 1000)) * 1000,
+        });
+        if (!inspection.allowed) {
+          console.warn(JSON.stringify({
+            event: 'whatsapp_message_blocked',
+            reason: inspection.reason,
+            length: rawText.length,
+            at: new Date().toISOString(),
+          }));
+        }
+      }
+    });
+    return status();
+  } catch (error) {
+    socket = undefined;
+    connectionState = 'error';
+    lastError = 'Não foi possível iniciar a conexão WhatsApp.';
+    throw error;
+  } finally {
+    starting = false;
+  }
+}
+
+export async function stop() {
+  stopping = true;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+  const current = socket;
+  socket = undefined;
+  qrDataUrl = null;
+  connectionState = 'disconnected';
+  if (current) {
+    try { current.end(new Error('Disconnected by operator')); } catch {}
+  }
+  stopping = false;
+  return status();
+}
+
+export async function sendMessage(phone, text) {
+  if (!socket || connectionState !== 'connected') throw new Error('WhatsApp não está conectado.');
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_MESSAGE_LENGTH) {
+    throw new Error('A mensagem deve ter entre 1 e 200 caracteres.');
+  }
+  const inspection = inspectMessage(text);
+  if (!inspection.allowed) throw new Error('Mensagem bloqueada pelo filtro de segurança.');
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(digits)) throw new Error('Informe um telefone com DDI e DDD, somente números.');
+  const jid = digits + '@s.whatsapp.net';
+  await socket.sendMessage(jid, { text: text.trim() });
+  rememberMessage({
+    id: 'out-' + Date.now(),
+    remoteJid: jid,
+    phone: digits,
+    name: digits,
+    text: text.trim(),
+    direction: 'outbound',
+    blocked: false,
+    timestamp: Date.now(),
   });
- }catch(e){state='error';socket=undefined;throw e;}finally{starting=false;}
+  return { ok: true };
 }
